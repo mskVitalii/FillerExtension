@@ -1,5 +1,5 @@
 import type { Profile, ProfileFieldKey } from "@/types/profile";
-import { countryCandidates } from "@/lib/country-codes";
+import { anyCountryNameToIso2, countryCandidates, countryNameIn } from "@/lib/country-codes";
 import { resolvePhone } from "@/lib/phone";
 import { collapse } from "../field-signal";
 import { typeSearchText } from "../native-setter";
@@ -108,7 +108,7 @@ export function isListboxButton(el: Element): el is HTMLButtonElement {
 }
 
 /** A multiselect search prompt (Country Phone Code, Skills, School, "How did you hear" on some tenants). */
-function isPromptInput(el: Element): el is HTMLInputElement {
+export function isPromptInput(el: Element): el is HTMLInputElement {
   return (
     el instanceof HTMLInputElement &&
     el.closest(`[${AID}="multiSelectContainer"], [data-uxi-widget-type="multiselect"]`) !== null
@@ -142,7 +142,8 @@ function selectedPills(container: ParentNode): string[] {
 // Listbox dropdowns
 // ---------------------------------------------------------------------------
 
-const PLACEHOLDER_RE = /^(select one|bitte (aus)?w(ä|ae)hlen|ausw(ä|ae)hlen|choose one|--)$/i;
+// German tenants say "Wert auswählen" ("select a value"): a dropdown showing it holds nothing yet.
+const PLACEHOLDER_RE = /^(select one|select a value|bitte (aus)?w(ä|ae)hlen|ausw(ä|ae)hlen|wert ausw(ä|ae)hlen|choose one|sélectionner une valeur|--)$/i;
 
 function listOptions(list: ParentNode): HTMLElement[] {
   return Array.from(list.querySelectorAll<HTMLElement>("[role='option']")).filter(
@@ -206,31 +207,73 @@ function promptResults(doc: Document): HTMLElement[] {
     .map((o) => o.closest<HTMLElement>("[role='option']") ?? o);
 }
 
+/** What a Workday prompt holds: its pills' texts ("Deutschland (+49)"), "" when none. */
+export function workdayPromptValue(input: HTMLElement): string {
+  const container = input.closest(`[${AID}="multiSelectContainer"], [data-uxi-widget-type="multiselect"]`);
+  return container ? selectedPills(container).join(", ") : "";
+}
+
+/** The page's language ("de-DE"), for the names a localized tenant shows. */
+function pageLocale(doc: Document): string {
+  return doc.documentElement.lang || doc.querySelector("html")?.getAttribute("lang") || "";
+}
+
+/**
+ * What to type into a prompt's search for `answer`, best first. A country — "Germany", "Germany +49",
+ * "Deutschland (+49)" — is searched by its name in the page's language first, then in English: a
+ * German tenant's search for "Germany" finds nothing ("Deutschland (+49)"), and a dial code isn't
+ * searchable at all. Anything else is searched as given.
+ */
+export function promptSearches(answer: string, doc: Document = document): { searches: string[]; candidates: string[] } {
+  const bare = answer.replace(/\(?\s*\+\s*\d{1,4}\s*\)?/g, " ").replace(/\s+/g, " ").trim();
+  const code = /\+\s*(\d{1,4})/.exec(answer)?.[1];
+  const iso2 = bare ? anyCountryNameToIso2(bare) : null;
+  if (!iso2) return { searches: [bare || answer].filter(Boolean), candidates: [answer, bare].filter(Boolean) };
+  const english = countryNameIn(iso2, "en");
+  const names = [...new Set([countryNameIn(iso2, pageLocale(doc)), bare, english, ...countryCandidates(english || bare).filter((n) => n.length > 2)].filter(Boolean))];
+  const withCode = code ? names.map((n) => `${n} (+${code})`) : [];
+  return { searches: names.slice(0, 4), candidates: [...withCode, ...names] };
+}
+
 /**
  * Types a search into a Workday prompt, presses Enter, and clicks the result best
- * matching `candidates`. A prompt already holding a matching pill is left alone.
+ * matching `candidates`. A prompt already holding a matching pill is left alone. With several
+ * `search` terms (a country's local and English names) each is tried until one finds a match.
  */
-export async function fillPrompt(input: HTMLInputElement, candidates: string[], search = candidates[0]): Promise<boolean> {
+export async function fillPrompt(input: HTMLInputElement, candidates: string[], search: string | string[] = candidates[0]): Promise<boolean> {
   const container = input.closest(`[${AID}="multiSelectContainer"], [data-uxi-widget-type="multiselect"]`) ?? input.parentElement!;
   if (pickBestOption(selectedPills(container), candidates)) return true;
-  if (!search) return false;
-
-  typeSearchText(input, search);
-  pressKey(input, "Enter");
-  const results = await waitFor(() => {
-    const found = promptResults(input.ownerDocument);
-    return found.length > 0 ? found : null;
-  }, 2000);
-  if (!results) return false;
-  const texts = results.map((r) => collapse(r.textContent ?? ""));
-  noteSeenOptions(texts);
-  const chosen = pickBestOption(texts, candidates);
-  if (!chosen) {
-    pressKey(input, "Escape");
-    return false;
+  const searches = [...new Set((Array.isArray(search) ? search : [search]).filter(Boolean))];
+  for (const term of searches) {
+    typeSearchText(input, term);
+    pressKey(input, "Enter");
+    const results = await waitFor(() => {
+      const found = promptResults(input.ownerDocument);
+      return found.length > 0 ? found : null;
+    }, 2000);
+    if (!results) continue;
+    const texts = results.map((r) => collapse(r.textContent ?? ""));
+    noteSeenOptions(texts);
+    const chosen = pickBestOption(texts, candidates);
+    if (!chosen) {
+      pressKey(input, "Escape");
+      continue;
+    }
+    clickLikeUser(results[texts.indexOf(chosen)]);
+    return Boolean(await waitFor(() => pickBestOption(selectedPills(container), [chosen]), 1000));
   }
-  clickLikeUser(results[texts.indexOf(chosen)]);
-  return Boolean(await waitFor(() => pickBestOption(selectedPills(container), [chosen]), 1000));
+  return false;
+}
+
+/** Picks `answer` in a Workday prompt, searching a country by its local name first (`promptSearches`). */
+export function fillPromptAnswer(input: HTMLInputElement, answer: string): Promise<boolean> {
+  const { searches, candidates } = promptSearches(answer, input.ownerDocument);
+  return fillPrompt(input, candidates, searches);
+}
+
+/** The hidden input Workday keeps a dropdown's chosen id in, right after its button: never a field of its own. */
+export function isWorkdayValueCarrier(el: Element): boolean {
+  return el instanceof HTMLInputElement && Boolean(el.previousElementSibling) && isListboxButton(el.previousElementSibling!);
 }
 
 // ---------------------------------------------------------------------------
@@ -294,13 +337,14 @@ async function fillPhoneCode(doc: Document, profile: Profile): Promise<boolean> 
   const input = field?.querySelector<HTMLInputElement>("input");
   if (!field || !input) return false;
   const phone = resolvePhone(profile.phone, profile.country);
-  const name = phone?.iso2 ? regionName(phone.iso2) : profile.country;
-  if (!name) return false;
+  const english = phone?.iso2 ? regionName(phone.iso2) : profile.country;
+  if (!english) return false;
   const code = phone ? `+${phone.callingCode}` : "";
+  // The tenant's own language names it ("Deutschland (+49)" on a German page): searched first, then English.
+  const { searches, candidates } = promptSearches(code ? `${english} (${code})` : english, doc);
   const pills = selectedPills(field);
-  if (pills.some((p) => p.toLowerCase().includes(name.toLowerCase()) && (!code || p.includes(code)))) return false;
-  const candidates = code ? [`${name} (${code})`, name] : [name];
-  return fillPrompt(input, candidates, name);
+  if (pills.some((p) => searches.some((n) => p.toLowerCase().includes(n.toLowerCase())) && (!code || p.includes(code)))) return false;
+  return fillPrompt(input, candidates, searches);
 }
 
 const STEP_NAMES: Record<string, string> = {
@@ -395,7 +439,7 @@ export const workday: AtsAdapter = {
 
   isIgnored(el) {
     // The value-carrier input Workday renders next to each dropdown button.
-    if (el instanceof HTMLInputElement && el.previousElementSibling && isListboxButton(el.previousElementSibling)) return true;
+    if (isWorkdayValueCarrier(el)) return true;
     // An SMS marketing opt-in with no label of its own: never ticked.
     if (aid(el) === "phone-sms-opt-in") return true;
     if (isRepeatField(el)) return true;
@@ -419,7 +463,7 @@ export const workday: AtsAdapter = {
 
   fillField(el, field, value, profile) {
     if (isListboxButton(el)) return pickFromListbox(el, candidatesFor(field, value));
-    if (isPromptInput(el)) return fillPrompt(el, candidatesFor(field, value));
+    if (isPromptInput(el)) return field === "country" ? fillPromptAnswer(el, value) : fillPrompt(el, candidatesFor(field, value));
     if (field === "phone" && formFieldKey(el) === "phoneNumber" && el instanceof HTMLInputElement) {
       // The country code is its own prompt (filled in `afterFill`): the number is national.
       const phone = resolvePhone(value, profile.country);
@@ -463,7 +507,7 @@ export const workday: AtsAdapter = {
 
   fillAnswer(el, answer) {
     if (isListboxButton(el)) return pickFromListbox(el, [answer]);
-    if (isPromptInput(el)) return fillPrompt(el, [answer]);
+    if (isPromptInput(el)) return fillPromptAnswer(el, answer);
     const wrapper = dateWrapper(el);
     if (wrapper) {
       const parts = parseDateParts(answer);

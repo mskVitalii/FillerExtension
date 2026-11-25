@@ -3,7 +3,7 @@ import { autofillDocument } from "@/features/autofill/engine";
 import { detectCustomQuestions, fillCustomQuestionAnswers } from "@/features/autofill/custom-questions";
 import { applyCheckboxDecisions, detectCheckboxes } from "@/features/autofill/checkboxes";
 import { injectFileIntoPage } from "@/features/file-upload/inject-file";
-import { atsStep, detectAts, fillWorkdayExperience } from "@/features/autofill/ats";
+import { atsStep, detectAts, fillWorkdayExperience, listboxShownValue, promptSearches } from "@/features/autofill/ats";
 import type { CvHistory } from "@/features/autofill/ats";
 import { testProfile } from "../fixtures";
 import { loadAtsFixture, showOnly } from "./widgets";
@@ -68,6 +68,39 @@ describe("Workday: My Information (captured live)", () => {
     const pill = document.querySelector("[data-automation-id='selectedItem']");
     expect(pill?.textContent).toBe("Austria (+43)");
     expect(byId("phoneNumber--phoneNumber").value).toBe("6601234567");
+  });
+
+  it("on a German tenant searches the phone code by the German country name (Deutschland), not Germany", async () => {
+    loadAtsFixture("workday/my-information.html");
+    document.documentElement.lang = "de-DE";
+    try {
+      document.querySelector("[data-automation-id='selectedItemList']")!.innerHTML = "";
+      byId("phoneNumber--countryPhoneCode").setAttribute("data-fixture-options", "Dänemark (+45)|Deutschland (+49)|Österreich (+43)");
+      await autofillDocument(testProfile());
+      expect(document.querySelector("[data-automation-id='selectedItem']")?.textContent).toBe("Deutschland (+49)");
+      expect(byId("phoneNumber--phoneNumber").value).toBe("1745624691");
+    } finally {
+      document.documentElement.lang = "";
+    }
+  });
+
+  it("reads a German 'Wert auswählen' dropdown as empty", () => {
+    const btn = document.createElement("button");
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.textContent = "Wert auswählen";
+    expect(listboxShownValue(btn)).toBe("");
+    btn.textContent = "Deutschland";
+    expect(listboxShownValue(btn)).toBe("Deutschland");
+  });
+
+  it("searches a country answer by its local name and keeps the dial code as a candidate", () => {
+    const doc = document.implementation.createHTMLDocument("x");
+    doc.documentElement.lang = "de-DE";
+    const { searches, candidates } = promptSearches("Germany +49", doc);
+    expect(searches[0]).toBe("Deutschland");
+    expect(searches).toContain("Germany");
+    expect(candidates[0]).toBe("Deutschland (+49)");
+    expect(promptSearches("LinkedIn", doc).searches).toEqual(["LinkedIn"]);
   });
 
   it("asks only the real questions, with the dropdown's own options, and picks the answer", async () => {

@@ -62,6 +62,39 @@ function safeDisplayNames(locale: string): Intl.DisplayNames | null {
   }
 }
 
+let anyNameToIso2Cache: Map<string, string> | null = null;
+
+/**
+ * A country name in any of the common locales ("Deutschland", "Allemagne", "Germany") or an ISO
+ * code → ISO 3166-1 alpha-2, or null. Forms on a localized site show the country in its language.
+ */
+export function anyCountryNameToIso2(name: string): string | null {
+  const key = name.trim().toLowerCase();
+  if (!key) return null;
+  const english = countryNameToIso2(key);
+  if (english) return english;
+  if (/^[a-z]{2}$/.test(key) && getCountries().includes(key.toUpperCase() as CountryCode)) return key.toUpperCase();
+  if (!anyNameToIso2Cache) {
+    anyNameToIso2Cache = new Map();
+    for (const locale of LOCALIZED_NAME_LOCALES) {
+      const names = safeDisplayNames(locale);
+      if (!names) continue;
+      for (const code of getCountries()) {
+        const n = names.of(code);
+        if (n && !anyNameToIso2Cache.has(n.toLowerCase())) anyNameToIso2Cache.set(n.toLowerCase(), code);
+      }
+    }
+  }
+  return anyNameToIso2Cache.get(key) ?? null;
+}
+
+/** The country's name in `locale` ("DE", "de-DE" → "Deutschland"), or "" when the locale can't say. */
+export function countryNameIn(iso2: string, locale: string): string {
+  const lang = locale.trim();
+  if (!lang) return "";
+  return safeDisplayNames(lang)?.of(iso2.toUpperCase() as CountryCode) ?? "";
+}
+
 /** English country name → ISO 3166-1 alpha-2 (e.g. "Germany" → "DE"), or null. */
 export function countryNameToIso2(name: string): string | null {
   const key = name.trim().toLowerCase();

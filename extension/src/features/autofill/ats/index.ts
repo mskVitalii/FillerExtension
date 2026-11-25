@@ -25,7 +25,7 @@ export type {
   UploadKind,
   WorkEntry,
 } from "./types";
-export { fillWorkdayExperience } from "./workday";
+export { fillPromptAnswer, fillWorkdayExperience, isListboxButton, isPromptInput as isWorkdayPromptInput, isWorkdayValueCarrier, listboxShownValue, pickFromListbox, promptSearches, workdayPromptValue } from "./workday";
 
 /**
  * Every ATS adapter (`ats/<ats>.ts`), checked in order — the first whose `detect` says yes
