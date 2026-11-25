@@ -1,7 +1,8 @@
 import type { JobSearchQuery, JobSearchResult } from "@/types/job-search";
 import { formatSalaryRange } from "@/lib/salary";
-import { dropStalePostings } from "./freshness";
-import { applyGradesToTerms } from "./grades";
+import { adzunaLocation, ADZUNA_MARKETS, type AdzunaLocation } from "./adzuna-country";
+import { dropStalePostings, MAX_POSTING_AGE_DAYS } from "./freshness";
+import { titleFitsGrades } from "./grades";
 import { adzunaExcludeWords } from "./negative";
 import { searchTerms } from "./terms";
 
@@ -33,68 +34,92 @@ export interface AdzunaCredentials {
 }
 
 /**
- * spec_5 section C, option 3: Adzuna's own job-search API
- * (https://developer.adzuna.com/docs/search) already returns structured
- * listings — no AI parse pass needed, unlike the other two providers.
+ * spec_5 section C, option 3: Adzuna's own job-search API — structured
+ * listings, no AI parse pass. Every parameter below is from Adzuna's own
+ * spec (developer.adzuna.com/swagger/spec/test2.json) and was checked against
+ * the live API on the German endpoint:
  *
- * Adzuna is a literal keyword search, not an LLM — "what" is confirmed
- * (fetched live from their docs) to be a single free-text keyword phrase
- * (their own example: "javascript developer"), matched as a phrase/AND of
- * its words, not a prompt. Its interactive parameter reference
- * (developer.adzuna.com/activedocs) is a JS-rendered Swagger UI this
- * extension can't fetch, so `what_or`/`what_and`/`title_only`/`category`
- * are deliberately NOT used here — I couldn't verify their exact matching
- * semantics (e.g. whether `what_or` OR's whole phrases or individual
- * words), and guessing wrong on a keyword-matching param would make
- * results worse, not better. What *is* confirmed and used: `what`,
- * `what_exclude`, `where`, `results_per_page`, `content-type`. The highest-
- * leverage fix given "keywords decide a lot" is upstream of this file: the
- * caller (`router.ts`) always derives a real, specific title phrase for
- * `what` — via `suggestSearchQuery()` from the candidate's own CV when the
- * user left it blank — rather than ever sending Adzuna an empty keyword.
+ *  - `title_only`: every word must be in the job title. The search terms are
+ *    job titles, so this is what they mean: "Backend Engineer" in `what` also
+ *    matches any posting whose text mentions a backend engineer (474 hits,
+ *    "Senior Embedded Software Engineer" among them), in the title 302. A term
+ *    that finds nothing in titles on page 1 ("Golang") is asked again as
+ *    `what`, which searches the whole posting.
+ *  - The grade never goes into the query: "junior Backend Engineer" finds 19
+ *    postings (mostly not junior), "mid Backend Engineer" 2. The grades filter
+ *    the titles afterwards instead (`titleFitsGrades`), and the request count
+ *    no longer multiplies by them.
+ *  - `where` is the city alone; the country is the endpoint (`adzunaLocation`).
+ *  - Remote only: `what_or` with the country's words for it — any of them in
+ *    the posting ("Backend Engineer remote" as `what` finds 6, this 90).
+ *  - `max_days_old` = the app's freshness cut, `sort_by=date`, 50 per page
+ *    (Adzuna's maximum), so a page is the newest matching postings.
+ *  - `what_exclude`: the single words of "what I don't want" (`negative.ts`).
+ *
+ * `what_and`/`what_phrase`/`category`/`salary_*`/`full_time`/`permanent`/
+ * `distance` aren't used: the panel has no field for them, `category` drops
+ * the many postings Adzuna leaves "unknown", and `distance` (default 5 km)
+ * changed nothing for Berlin or Munich.
  */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Gap between sequential Adzuna requests (see `searchAdzunaJobs`) — enough to stay clear of their per-second rate limit without noticeably slowing a 2-4 tag search. */
+/** Gap between sequential Adzuna requests (see `searchAdzunaJobs`) — enough to stay clear of their per-second rate limit. */
 const REQUEST_GAP_MS = 350;
-/** Upper bound on searches per run (search terms × selected grades). */
-const MAX_ADZUNA_REQUESTS = 12;
+/** Upper bound on searches (search terms) per run. */
+export const MAX_ADZUNA_REQUESTS = 12;
+/** Adzuna's own maximum. */
+export const ADZUNA_RESULTS_PER_PAGE = 50;
 /** One Adzuna request; it normally answers in under 2 s. */
 const ADZUNA_TIMEOUT_MS = 15_000;
 
+/** How postings in each market say "remote", for `what_or` (any of them matches). */
+const REMOTE_WORDS: Record<string, string> = {
+  de: "remote homeoffice",
+  at: "remote homeoffice",
+  ch: "remote homeoffice télétravail",
+  fr: "remote télétravail",
+  be: "remote télétravail thuiswerk",
+  nl: "remote thuiswerken thuiswerk",
+  es: "remote remoto teletrabajo",
+  mx: "remote remoto",
+  it: "remote remoto",
+  br: "remote remoto",
+  pl: "remote zdalna zdalnie",
+};
+
+/** `title`: the term must be in the job title (the default); `anywhere`: in the title or the description. */
+export type AdzunaMatch = "title" | "anywhere";
+
 export function buildAdzunaUrl(
-  tag: string,
-  query: Pick<JobSearchQuery, "where" | "negative">,
+  term: string,
+  query: Pick<JobSearchQuery, "remoteOnly" | "negative">,
   credentials: AdzunaCredentials,
-  countryCode: string,
+  location: { country: string; where: string },
   page: number,
+  match: AdzunaMatch = "title",
 ): string {
-  const url = new URL(`https://api.adzuna.com/v1/api/jobs/${countryCode}/search/${page}`);
+  const url = new URL(`https://api.adzuna.com/v1/api/jobs/${location.country}/search/${page}`);
   url.searchParams.set("app_id", credentials.appId);
   url.searchParams.set("app_key", credentials.appKey);
-  url.searchParams.set("results_per_page", "15");
+  url.searchParams.set("results_per_page", String(ADZUNA_RESULTS_PER_PAGE));
   url.searchParams.set("content-type", "application/json");
-  if (tag) url.searchParams.set("what", tag);
-  if (query.where) url.searchParams.set("where", query.where);
+  if (term) url.searchParams.set(match === "title" ? "title_only" : "what", term);
+  if (location.where) url.searchParams.set("where", location.where);
+  if (query.remoteOnly) url.searchParams.set("what_or", REMOTE_WORDS[location.country] ?? "remote");
   const exclude = adzunaExcludeWords(query.negative);
   if (exclude) url.searchParams.set("what_exclude", exclude);
+  url.searchParams.set("max_days_old", String(MAX_POSTING_AGE_DAYS));
+  url.searchParams.set("sort_by", "date");
   return url.toString();
 }
 
-async function searchOneTag(
-  tag: string,
-  query: JobSearchQuery,
-  credentials: AdzunaCredentials,
-  countryCode: string,
-  page: number,
-  signal?: AbortSignal,
-): Promise<JobSearchResult[]> {
+async function fetchAdzuna(url: string, signal?: AbortSignal): Promise<AdzunaResponse> {
   const timeout = AbortSignal.timeout(ADZUNA_TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(buildAdzunaUrl(tag, query, credentials, countryCode, page), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    res = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   } catch (err) {
     if (timeout.aborted) throw new Error(`timed out after ${ADZUNA_TIMEOUT_MS / 1000} s`);
     throw err;
@@ -103,19 +128,36 @@ async function searchOneTag(
     const body = await res.text().catch(() => "");
     throw new Error(`Adzuna search failed (${res.status}): ${body.slice(0, 300)}`);
   }
+  return (await res.json()) as AdzunaResponse;
+}
 
-  const data = (await res.json()) as AdzunaResponse;
-  const jobs = data.results.map((job) => ({
-    title: job.title,
-    company: job.company?.display_name ?? "",
-    location: job.location?.display_name ?? "",
-    url: job.redirect_url,
-    salary: formatSalary(job.salary_min, job.salary_max),
-    snippet: (job.description ?? "").slice(0, 300),
-    postedAt: job.created ?? "",
-    source: "adzuna" as const,
-    tag,
-  }));
+async function searchOneTag(
+  tag: string,
+  query: JobSearchQuery,
+  credentials: AdzunaCredentials,
+  location: AdzunaLocation,
+  page: number,
+  signal?: AbortSignal,
+): Promise<JobSearchResult[]> {
+  let data = await fetchAdzuna(buildAdzunaUrl(tag, query, credentials, location, page), signal);
+  // Nothing has the term in its title (a skill like "Golang" rather than a title): look in the whole posting.
+  if (data.results.length === 0 && page === 1 && !signal?.aborted) {
+    await sleep(REQUEST_GAP_MS);
+    data = await fetchAdzuna(buildAdzunaUrl(tag, query, credentials, location, page, "anywhere"), signal);
+  }
+  const jobs = data.results
+    .filter((job) => titleFitsGrades(job.title, query.grades))
+    .map((job) => ({
+      title: job.title,
+      company: job.company?.display_name ?? "",
+      location: job.location?.display_name ?? "",
+      url: job.redirect_url,
+      salary: formatSalary(job.salary_min, job.salary_max),
+      snippet: (job.description ?? "").slice(0, 300),
+      postedAt: job.created ?? "",
+      source: "adzuna" as const,
+      tag,
+    }));
   return dropStalePostings(jobs);
 }
 
@@ -128,10 +170,9 @@ export interface AdzunaSearchOutcome {
 /**
  * `query.tags`, when set (see `suggest-search-tags.ts`), is a small set of
  * title synonyms/per-language variants — run as one Adzuna search per tag
- * and merged, rather than gambling on Adzuna's undocumented `what_or`
- * word-vs-phrase OR semantics (see the file-level comment above for why
- * `what_or` itself is avoided). Falls back to the query's own terms (`terms`,
- * or the single `what`) when no tags were resolved.
+ * and merged (`title_only`/`what_or` match single words, not phrases, so the
+ * tags can't share one request). Falls back to the query's own terms
+ * (`terms`, or the single `what`) when no tags were resolved.
  *
  * Requests run **sequentially**, not `Promise.all` — firing every tag at
  * once routinely tripped Adzuna's rate limit (spec_7 item 13). Each tag is
@@ -143,23 +184,24 @@ export interface AdzunaSearchOutcome {
 export async function searchAdzunaJobs(
   query: JobSearchQuery,
   credentials: AdzunaCredentials,
-  countryCode: string,
+  profileCountry: string,
   page = 1,
   onTagResults?: (results: JobSearchResult[]) => void,
   signal?: AbortSignal,
 ): Promise<AdzunaSearchOutcome> {
+  const location = adzunaLocation(query.where, profileCountry);
+  if (!location.country) {
+    return { results: [], warnings: [`Adzuna has no jobs in "${location.unsupported}" — it covers ${ADZUNA_MARKETS}.`] };
+  }
   const terms = searchTerms(query);
-  const baseTags = query.tags && query.tags.length > 0 ? query.tags : terms.length > 0 ? terms : [query.what];
-  // Every grade multiplies the request count (they run sequentially, rate-limited), so cap the total.
-  const gradeCount = Math.max(query.grades?.length ?? 0, 1);
-  const maxBase = Math.max(1, Math.floor(MAX_ADZUNA_REQUESTS / gradeCount));
-  const tags = applyGradesToTerms(baseTags.slice(0, maxBase), query.grades);
+  const allTags = query.tags && query.tags.length > 0 ? query.tags : terms.length > 0 ? terms : [query.what];
+  const tags = allTags.slice(0, MAX_ADZUNA_REQUESTS);
 
   const seen = new Set<string>();
   const merged: JobSearchResult[] = [];
   const warnings: string[] = [];
-  if (baseTags.length > maxBase) {
-    warnings.push(`Only the first ${maxBase} search terms were used with ${gradeCount} grades selected.`);
+  if (allTags.length > tags.length) {
+    warnings.push(`Adzuna searched only the first ${tags.length} of ${allTags.length} search terms.`);
   }
 
   let failed = 0;
@@ -168,7 +210,7 @@ export async function searchAdzunaJobs(
     if (signal?.aborted) break;
     const tag = tags[i];
     try {
-      const jobs = await searchOneTag(tag, query, credentials, countryCode, page, signal);
+      const jobs = await searchOneTag(tag, query, credentials, location, page, signal);
       const fresh = jobs.filter((job) => !seen.has(job.url));
       for (const job of fresh) seen.add(job.url);
       merged.push(...fresh);

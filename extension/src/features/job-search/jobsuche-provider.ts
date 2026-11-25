@@ -104,7 +104,8 @@ export function externalUrl(details: Pick<JobsucheDetails, "externeURL" | "exter
 }
 
 const COUNTRY_GERMANY = /(?<!\p{L})(?:germany|deutschland|германия|bundesweit|de)(?!\p{L})/giu;
-const REMOTE_WORDS = /(?<!\p{L})(?:remote|anywhere|worldwide|home\s*office|homeoffice|удал[её]нн?о?)(?!\p{L})/giu;
+/** "Remote", "Homeoffice", "удалённо" in a place field: not a place. */
+export const REMOTE_WORDS = /(?<!\p{L})(?:remote|anywhere|worldwide|home\s*office|homeoffice|удал[её]нн?о?)(?!\p{L})/giu;
 const GERMAN_CITIES = /(?<!\p{L})(?:köln|münchen|nürnberg|hannover|frankfurt am main|düsseldorf|bremen|heidelberg|freiburg|potsdam|kiel|lübeck|rostock|augsburg|regensburg|würzburg|ulm|darmstadt|wiesbaden|mainz|münster|bielefeld|aachen|duisburg|bochum|wuppertal|braunschweig|magdeburg|erfurt|jena|halle|chemnitz|saarbrücken|ingolstadt|wolfsburg|göttingen|osnabrück|oldenburg|kassel|paderborn|koblenz|trier|konstanz|tübingen|erlangen)(?!\p{L})/iu;
 
 /**

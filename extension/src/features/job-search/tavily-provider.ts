@@ -146,6 +146,11 @@ const TAVILY_COUNTRIES: Record<string, string> = {
 };
 const GERMAN_SPEAKING = /(?<!\p{L})(?:germany|deutschland|austria|österreich|switzerland|schweiz|berlin|münchen|munich|hamburg|köln|cologne|frankfurt|stuttgart|düsseldorf|leipzig|dresden|hannover|nürnberg|wien|vienna|zürich|zurich)(?!\p{L})|германи/iu;
 
+/** A place that is a country's name and nothing else ("Deutschland", "UK"): the country, as Tavily names it, or "". */
+export function countryNamed(place: string): string {
+  return TAVILY_COUNTRIES[place.trim().toLowerCase()] ?? "";
+}
+
 /** The country a "where" names by name ("Germany", "UK"), not by one of its cities, or "". */
 function countryNamedIn(where: string): string {
   const text = where.toLowerCase();

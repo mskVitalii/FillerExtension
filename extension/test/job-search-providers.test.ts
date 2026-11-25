@@ -10,7 +10,9 @@ vi.mock("@/features/openai/client", () => ({
 
 const { buildOpenAiSearchPrompt, searchOpenAiJobs, MAX_OPENAI_RESULTS, OPENAI_SEARCH_SHARDS } = await import("@/features/job-search/openai-provider");
 const { buildTavilyQuery, buildTavilyRequest, mergeTavilyHits, searchTavilyJobs, tavilyCountry, tavilyPlan, tavilyRounds, tavilyVariants, MAX_TAVILY_QUERIES, MAX_TAVILY_QUERY_LENGTH } = await import("@/features/job-search/tavily-provider");
-const { buildAdzunaUrl, searchAdzunaJobs } = await import("@/features/job-search/adzuna-provider");
+const { buildAdzunaUrl, searchAdzunaJobs, MAX_ADZUNA_REQUESTS } = await import("@/features/job-search/adzuna-provider");
+const { adzunaLocation } = await import("@/features/job-search/adzuna-country");
+const { gradesInTitle, titleFitsGrades } = await import("@/features/job-search/grades");
 const { extractJobListings } = await import("@/features/openai/extract-job-listings");
 
 const NEGATIVE = "no crypto, no on-site only, no linkedin.com";
@@ -278,17 +280,89 @@ describe("searchTavilyJobs", () => {
 
 describe("Adzuna request", () => {
   const creds = { appId: "id", appKey: "key" };
+  const de = { country: "de", where: "" };
+
+  it("searches the term in job titles, newest first, within the freshness window", () => {
+    const url = new URL(buildAdzunaUrl("Backend Engineer", query(), creds, { country: "de", where: "Berlin" }, 2));
+    expect(url.pathname).toBe("/v1/api/jobs/de/search/2");
+    expect(url.searchParams.get("title_only")).toBe("Backend Engineer");
+    expect(url.searchParams.has("what")).toBe(false);
+    expect(url.searchParams.get("where")).toBe("Berlin");
+    expect(url.searchParams.get("results_per_page")).toBe("50");
+    expect(url.searchParams.get("max_days_old")).toBe("30");
+    expect(url.searchParams.get("sort_by")).toBe("date");
+    expect(url.searchParams.has("what_or")).toBe(false);
+  });
+
+  it("looks in the whole posting when asked to", () => {
+    const url = new URL(buildAdzunaUrl("Golang", query(), creds, de, 1, "anywhere"));
+    expect(url.searchParams.get("what")).toBe("Golang");
+    expect(url.searchParams.has("title_only")).toBe(false);
+    expect(url.searchParams.has("where")).toBe(false);
+  });
+
+  it("asks for the market's own remote words when remote only", () => {
+    expect(new URL(buildAdzunaUrl("x", query({ remoteOnly: true }), creds, de, 1)).searchParams.get("what_or")).toBe("remote homeoffice");
+    expect(new URL(buildAdzunaUrl("x", query({ remoteOnly: true }), creds, { country: "gb", where: "" }, 1)).searchParams.get("what_or")).toBe("remote");
+  });
 
   it("maps single-word terms to what_exclude", () => {
-    const url = new URL(buildAdzunaUrl("go developer", query({ negative: NEGATIVE }), creds, "de", 2));
-    expect(url.pathname).toBe("/v1/api/jobs/de/search/2");
-    expect(url.searchParams.get("what")).toBe("go developer");
+    const url = new URL(buildAdzunaUrl("go developer", query({ negative: NEGATIVE }), creds, de, 2));
     expect(url.searchParams.get("what_exclude")).toBe("crypto cryptos");
   });
 
   it("omits what_exclude without a usable word", () => {
-    const url = new URL(buildAdzunaUrl("go developer", query({ negative: "no on-site only" }), creds, "de", 1));
+    const url = new URL(buildAdzunaUrl("go developer", query({ negative: "no on-site only" }), creds, de, 1));
     expect(url.searchParams.has("what_exclude")).toBe(false);
+  });
+});
+
+describe("adzunaLocation", () => {
+  it("makes a country the endpoint, never a where (where=Germany on /de/ finds nothing)", () => {
+    expect(adzunaLocation("Germany")).toEqual({ country: "de", where: "" });
+    expect(adzunaLocation("Deutschland", "Russia")).toEqual({ country: "de", where: "" });
+    expect(adzunaLocation("Berlin, Germany")).toEqual({ country: "de", where: "Berlin" });
+    expect(adzunaLocation("UK")).toEqual({ country: "gb", where: "" });
+  });
+
+  it("drops remote from the place", () => {
+    expect(adzunaLocation("Remote, Germany")).toEqual({ country: "de", where: "" });
+    expect(adzunaLocation("Munich / remote")).toEqual({ country: "de", where: "Munich" });
+  });
+
+  it("takes the country from a known city before the profile", () => {
+    expect(adzunaLocation("London", "Germany")).toEqual({ country: "gb", where: "London" });
+    expect(adzunaLocation("Köln", "Poland")).toEqual({ country: "de", where: "Köln" });
+    expect(adzunaLocation("Leeds", "United Kingdom")).toEqual({ country: "gb", where: "Leeds" });
+    expect(adzunaLocation("", "Netherlands")).toEqual({ country: "nl", where: "" });
+  });
+
+  it("says so for a country Adzuna doesn't cover", () => {
+    expect(adzunaLocation("Serbia", "Germany")).toEqual({ country: "", where: "", unsupported: "Serbia" });
+    expect(adzunaLocation("", "Russia")).toEqual({ country: "", where: "", unsupported: "Russia" });
+  });
+});
+
+describe("grades in job titles", () => {
+  it("reads the grades a title names", () => {
+    expect(gradesInTitle("Senior Backend Engineer (m/w/d)")).toEqual(["senior"]);
+    expect(gradesInTitle("Software Engineer (m/w/d) Junior / Senior")).toEqual(["junior", "senior"]);
+    expect(gradesInTitle("(Junior) Backend-Entwickler")).toEqual(["junior"]);
+    expect(gradesInTitle("Werkstudent Softwareentwicklung")).toEqual(["student"]);
+    expect(gradesInTitle("Tech Lead Platform")).toEqual(["lead"]);
+    expect(gradesInTitle("Backend Developer (Go)")).toEqual([]);
+    expect(gradesInTitle("Leading-edge Seniority Engineer")).toEqual([]);
+  });
+
+  it("keeps titles that name a selected grade or none, drops the others", () => {
+    const grades = ["junior", "middle"] as const;
+    expect(titleFitsGrades("Backend Developer", [...grades])).toBe(true);
+    expect(titleFitsGrades("Junior Backend Developer", [...grades])).toBe(true);
+    expect(titleFitsGrades("Software Engineer Junior / Senior", [...grades])).toBe(true);
+    expect(titleFitsGrades("Senior Backend Developer", [...grades])).toBe(false);
+    expect(titleFitsGrades("Staff Engineer", [...grades])).toBe(false);
+    expect(titleFitsGrades("Senior Backend Developer", [])).toBe(true);
+    expect(titleFitsGrades("Senior Backend Developer", undefined)).toBe(true);
   });
 });
 
@@ -309,20 +383,23 @@ describe("parse pass", () => {
 });
 
 describe("searchAdzunaJobs", () => {
+  const fetchMock = vi.fn(async (input: string) => {
+    const params = new URL(input).searchParams;
+    const tag = params.get("title_only") ?? `${params.get("what")} (anywhere)`;
+    if (tag === "broken") return new Response("nope", { status: 500 });
+    if (tag === "nothing") return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    const results = [
+      { title: `${tag} 1`, redirect_url: `https://adzuna/${tag}/1` },
+      { title: "shared", redirect_url: "https://adzuna/shared" },
+      { title: `Senior ${tag}`, redirect_url: `https://adzuna/${tag}/senior` },
+    ];
+    return new Response(JSON.stringify({ results }), { status: 200 });
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string) => {
-        const tag = new URL(input).searchParams.get("what")!;
-        if (tag === "broken") return new Response("nope", { status: 500 });
-        const results = [
-          { title: `${tag} 1`, redirect_url: `https://adzuna/${tag}/1` },
-          { title: "shared", redirect_url: "https://adzuna/shared" },
-        ];
-        return new Response(JSON.stringify({ results }), { status: 200 });
-      }),
-    );
+    fetchMock.mockClear();
+    vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
@@ -330,22 +407,64 @@ describe("searchAdzunaJobs", () => {
     vi.unstubAllGlobals();
   });
 
+  const creds = { appId: "i", appKey: "k" };
+  const requested = () => fetchMock.mock.calls.map(([url]) => new URL(url as string));
+
   it("runs one request per search term when no tags were resolved", async () => {
-    const outcome = searchAdzunaJobs(query({ provider: "adzuna", terms: ["a", "b"] }), { appId: "i", appKey: "k" }, "de");
+    const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "Germany", terms: ["a", "b"] }), creds, "");
     await vi.runAllTimersAsync();
-    expect((await outcome).results.map((r) => r.tag)).toEqual(["a", "a", "b"]);
+    expect((await outcome).results.map((r) => r.tag)).toEqual(["a", "a", "a", "b", "b"]);
+    expect(requested().map((u) => [u.pathname, u.searchParams.get("where")])).toEqual([
+      ["/v1/api/jobs/de/search/1", null],
+      ["/v1/api/jobs/de/search/1", null],
+    ]);
+  });
+
+  it("filters titles by grade instead of putting the grade into the query", async () => {
+    const outcome = searchAdzunaJobs(query({ provider: "adzuna", terms: ["a", "b"], grades: ["junior", "middle"] }), creds, "Germany");
+    await vi.runAllTimersAsync();
+    expect((await outcome).results.map((r) => r.title)).toEqual(["a 1", "shared", "b 1"]);
+    expect(requested().map((u) => u.searchParams.get("title_only"))).toEqual(["a", "b"]);
+  });
+
+  it("searches the whole posting when no title has the term", async () => {
+    const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "", terms: ["nothing"] }), creds, "Germany");
+    await vi.runAllTimersAsync();
+    expect(requested().map((u) => [u.searchParams.get("title_only"), u.searchParams.get("what")])).toEqual([
+      ["nothing", null],
+      [null, "nothing"],
+    ]);
+    expect((await outcome).results.map((r) => r.tag)).toEqual(["nothing", "nothing", "nothing"]);
+  });
+
+  it("caps the requests at MAX_ADZUNA_REQUESTS and says so", async () => {
+    const many = Array.from({ length: MAX_ADZUNA_REQUESTS + 3 }, (_, i) => `t${i}`);
+    const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "Germany", tags: many }), creds, "");
+    await vi.runAllTimersAsync();
+    expect(fetchMock).toHaveBeenCalledTimes(MAX_ADZUNA_REQUESTS);
+    expect((await outcome).warnings).toEqual([expect.stringContaining(`first ${MAX_ADZUNA_REQUESTS} of ${many.length}`)]);
+  });
+
+  it("asks nothing for a country Adzuna doesn't cover", async () => {
+    const { results, warnings } = await searchAdzunaJobs(query({ provider: "adzuna", where: "Serbia", terms: ["a"] }), creds, "Germany");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(results).toEqual([]);
+    expect(warnings).toEqual([expect.stringContaining('"Serbia"')]);
   });
 
   it("runs tags one by one and streams each tag's new results", async () => {
     const streamed: string[][] = [];
-    const outcome = searchAdzunaJobs(query({ provider: "adzuna", tags: ["a", "broken", "b"] }), { appId: "i", appKey: "k" }, "de", 1, (jobs) =>
+    const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "Germany", tags: ["a", "broken", "b"] }), creds, "", 1, (jobs) =>
       streamed.push(jobs.map((j) => j.url)),
     );
     await vi.runAllTimersAsync();
     const { results, warnings } = await outcome;
 
-    expect(results.map((r) => r.url)).toEqual(["https://adzuna/a/1", "https://adzuna/shared", "https://adzuna/b/1"]);
-    expect(streamed).toEqual([["https://adzuna/a/1", "https://adzuna/shared"], ["https://adzuna/b/1"]]);
+    expect(results.map((r) => r.url)).toEqual(["https://adzuna/a/1", "https://adzuna/shared", "https://adzuna/a/senior", "https://adzuna/b/1", "https://adzuna/b/senior"]);
+    expect(streamed).toEqual([
+      ["https://adzuna/a/1", "https://adzuna/shared", "https://adzuna/a/senior"],
+      ["https://adzuna/b/1", "https://adzuna/b/senior"],
+    ]);
     expect(warnings).toEqual([expect.stringContaining('"broken"')]);
   });
 });

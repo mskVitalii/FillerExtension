@@ -5,7 +5,6 @@ import { getPreferences } from "@/features/storage/sync";
 import { searchOpenAiJobs } from "./openai-provider";
 import { searchTavilyJobs } from "./tavily-provider";
 import { searchAdzunaJobs } from "./adzuna-provider";
-import { adzunaCountryCode } from "./adzuna-country";
 import { hasJobsucheAccess, hasOriginAccess, isGermanSearch, JOBSUCHE_MAX_PAGE, JOBSUCHE_ORIGIN, searchJobsucheJobs } from "./jobsuche-provider";
 import { searchTheirStackJobs, THEIRSTACK_MAX_PAGE } from "./theirstack-provider";
 import { LOOPCV_ORIGIN, searchLoopCvJobs } from "./loopcv-provider";
@@ -255,7 +254,7 @@ async function runProviderSearch(query: JobSearchQuery, options: JobSearchOption
       searchAdzunaJobs(
         resolved,
         { appId: creds.adzunaAppId, appKey: creds.adzunaAppKey },
-        adzunaCountryCode(profile.country),
+        profile.country,
         options.page ?? 1,
         options.onResults,
         options.signal,
