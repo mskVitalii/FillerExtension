@@ -455,6 +455,47 @@ const ANSWER_SEARCH_TIMEOUT_MS = 1200;
  * typing fallback — some of those do accept free text once open.
  */
 export async function fillComboboxAnswer(el: HTMLElement, answer: string): Promise<boolean> {
+  const ok = await fillComboboxAnswerOnce(el, answer);
+  if (!ok || !(await pickRefused(el))) return ok;
+  // The widget took the click but not the value (Oracle Recruiting's cx-select: its React state already
+  // holds that option while the form model was cleared behind it, so re-picking the same option is a
+  // no-op and "Postal Code" stays required-empty — for a human click too). Its own clear button resets
+  // that state; then the pick goes through.
+  const clear = findClearButton(el);
+  if (!clear) return ok;
+  clickOption(clear);
+  await delay(CLEAR_SETTLE_MS);
+  return fillComboboxAnswerOnce(el, answer);
+}
+
+const CLEAR_SETTLE_MS = 150;
+const REFUSED_SETTLE_MS = 300;
+
+/** After a pick the field still says it's invalid — the choice never reached the form's own model. */
+async function pickRefused(el: HTMLElement): Promise<boolean> {
+  await delay(REFUSED_SETTLE_MS);
+  return el.getAttribute("aria-invalid") === "true";
+}
+
+const CLEAR_BUTTON_RE = /\b(clear|remove|reset|löschen|entfernen|zurücksetzen|effacer|supprimer)\b/i;
+
+/** The widget's own "clear the value" button (an ✕ beside the input), a few levels up; never its toggle. */
+export function findClearButton(el: HTMLElement): HTMLElement | null {
+  const toggle = findFlyoutToggle(el);
+  let node: HTMLElement | null = el.parentElement;
+  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+    const button = Array.from(node.querySelectorAll<HTMLElement>("button, [role='button']")).find(
+      (b) =>
+        b !== toggle &&
+        isVisible(b) &&
+        (CLEAR_BUTTON_RE.test(`${b.getAttribute("aria-label") ?? ""} ${b.getAttribute("title") ?? ""}`) || /(^|[\s_-])(icon-)?clear($|[\s_-])/i.test(b.className)),
+    );
+    if (button) return button;
+  }
+  return null;
+}
+
+async function fillComboboxAnswerOnce(el: HTMLElement, answer: string): Promise<boolean> {
   const pick = (texts: string[]) => bestTextMatch(texts, answer);
   const attempt = await attemptComboboxPick(el, pick, true);
   if (attempt.picked) return true;
