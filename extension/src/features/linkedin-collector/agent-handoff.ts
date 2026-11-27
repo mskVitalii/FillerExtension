@@ -40,7 +40,7 @@ export async function handOffLinkedInJobToAgent(raw: { job: unknown; applyUrl: u
     url: applyUrl,
   };
   try {
-    const created = await applyViaAgent(settings, applyUrl, posting);
+    const created = await applyViaAgent(settings, applyUrl, posting, { site: "linkedin", url: job.url });
     return { ok: true, message: `Queued in the agent (${created.status}) — applying on ${new URL(applyUrl).hostname}.` };
   } catch (err) {
     const message = (err as Error).message;

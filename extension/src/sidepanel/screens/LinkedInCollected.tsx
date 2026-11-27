@@ -111,7 +111,7 @@ export function LinkedInCollected() {
         description: candidate.snippet,
         url: candidate.url,
       };
-      const created = await applyViaAgent(settings, candidate.url, posting);
+      const created = await applyViaAgent(settings, candidate.url, posting, { site: "linkedin", url: job.url });
       setSent(t("linkedin.sent", { status: created.status }));
     } catch (err) {
       setSent((err as Error).message);

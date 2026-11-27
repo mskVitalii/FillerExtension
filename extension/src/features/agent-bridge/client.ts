@@ -127,11 +127,18 @@ export function isLinkedInUrl(url: string): boolean {
   }
 }
 
-export async function applyViaAgent(settings: AgentBridgeSettings, url: string, job: Job): Promise<{ id: string; status: string }> {
+/** Where the user found the posting, when it isn't the page applied on — the agent shows it as a label. */
+export interface AgentFoundOn {
+  site: "linkedin";
+  /** The LinkedIn job page. */
+  url?: string;
+}
+
+export async function applyViaAgent(settings: AgentBridgeSettings, url: string, job: Job, foundOn?: AgentFoundOn): Promise<{ id: string; status: string }> {
   if (isLinkedInUrl(url) || isLinkedInUrl(job.url)) {
     throw new Error("LinkedIn links never go to the agent — find the employer's own posting (Job Search → From LinkedIn) and send that.");
   }
-  const { status, data } = await call<{ id: string; status: string; error?: string; reasons?: string[] }>(settings, "/api/jobs", { url, job }, 8000);
+  const { status, data } = await call<{ id: string; status: string; error?: string; reasons?: string[] }>(settings, "/api/jobs", { url, job, ...(foundOn ? { foundOn } : {}) }, 8000);
   if (status !== 201 || !data) throw new Error(data?.reasons?.join(" ") || data?.error || `Agent answered ${status}.`);
   return data;
 }
