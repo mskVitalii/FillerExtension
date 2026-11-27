@@ -1,4 +1,4 @@
-import { withAtsCache } from "./ats";
+import { isListboxButton, listboxShownValue, withAtsCache } from "./ats";
 import { queryFillableDeep } from "./engine";
 import { isGhostField } from "./dom-query";
 import { OPTION_BUTTON_CANDIDATES, isOptionButton, optionButtonsIn } from "./option-buttons";
@@ -12,7 +12,7 @@ import { buildLocator, resolveLocator, type ElementLocator } from "./element-loc
 import { setChecked } from "./checkboxes";
 import { guardFills, readValue, type GuardedFill } from "./refill-guard";
 
-const FILLABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="combobox"]';
+const FILLABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="combobox"], button[aria-haspopup="listbox"]';
 const EXCLUDED_INPUT_TYPES = new Set([
   "hidden",
   "submit",
@@ -442,6 +442,8 @@ export function decomposeContainer(container: HTMLElement): DecomposeResult {
 
 function isEmptyField(el: HTMLElement): boolean {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value.trim() === "";
+  // A dropdown button shows its placeholder ("Please select") until something is picked.
+  if (isListboxButton(el)) return listboxShownValue(el) === "";
   return (el.textContent ?? "").trim() === "";
 }
 

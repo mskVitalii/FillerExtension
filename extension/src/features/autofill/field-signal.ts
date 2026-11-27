@@ -72,6 +72,8 @@ function fromLabelElement(el: HTMLElement): string {
     const text = collapse(
       labelledBy
         .split(/\s+/)
+        // Headless UI v1 labels its listbox button by the label *and* itself — its own text is the value.
+        .filter((refId) => refId !== id)
         .map((refId) => doc.getElementById(refId)?.textContent ?? "")
         .join(" "),
     );

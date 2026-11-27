@@ -18,7 +18,8 @@ import { looksLikeSalutationOptions } from "@/lib/salutation";
 import { fillElement } from "./native-setter";
 import { catchAllKind, isCatchAllField } from "./catch-all";
 
-const FILLABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="combobox"]';
+// A `<button aria-haspopup="listbox">` is a dropdown (Headless UI's Listbox on Helsing's form, Workday).
+const FILLABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="combobox"], button[aria-haspopup="listbox"]';
 const EXCLUDED_INPUT_TYPES = new Set([
   "hidden",
   "submit",
@@ -369,7 +370,7 @@ export function questionAnswerKey(q: Pick<CustomQuestion, "question" | "locator"
  * selected option — which is exactly what this function exists to protect
  * — is never mistaken for an empty one.
  */
-const COMBOBOX_PLACEHOLDER_RE = /^(select|choose|pick)\b|^-+$|^(bitte\s+)?(aus)?w(ä|ae)hlen\b/i;
+const COMBOBOX_PLACEHOLDER_RE = /^(please\s+)?(select|choose|pick)\b|^-+$|^(bitte\s+)?(aus)?w(ä|ae)hlen\b/i;
 
 function isEmptyField(el: HTMLElement): boolean {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {

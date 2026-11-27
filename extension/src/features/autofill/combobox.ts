@@ -228,6 +228,18 @@ function flyoutOpen(el: HTMLElement): boolean {
 }
 
 /**
+ * Headless UI's Listbox (Helsing's office picker) ignores Escape on its button: only the list's own
+ * keydown closes it. Left open, it marks the rest of the page `inert`/`aria-hidden`, so every other
+ * field drops out of a later scan. Escape goes to the list too while the widget still says it's open.
+ */
+function escapeOwnList(el: HTMLElement): void {
+  if (el.getAttribute("aria-expanded") !== "true") return;
+  const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+  const list = id ? el.ownerDocument.getElementById(id) : null;
+  list?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+}
+
+/**
  * Closes the widget's menu — Escape only while it is still open. On a closed widget Escape means
  * something else: Oracle Recruiting's cx-select clears the value it just took (`if (!open && selected)
  * clear()`), so the "close" after every pick erased the pick (Emerson's Postal Code stayed empty).
@@ -235,6 +247,7 @@ function flyoutOpen(el: HTMLElement): boolean {
 function closeFlyout(el: HTMLElement): void {
   try {
     if (flyoutOpen(el)) el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    escapeOwnList(el);
     el.blur?.();
   } catch {
     /* best-effort close — nothing left to do if even this throws */

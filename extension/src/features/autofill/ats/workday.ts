@@ -143,7 +143,9 @@ function selectedPills(container: ParentNode): string[] {
 // ---------------------------------------------------------------------------
 
 // German tenants say "Wert auswählen" ("select a value"): a dropdown showing it holds nothing yet.
-const PLACEHOLDER_RE = /^(select one|select a value|bitte (aus)?w(ä|ae)hlen|ausw(ä|ae)hlen|wert ausw(ä|ae)hlen|choose one|sélectionner une valeur|--)$/i;
+// Headless UI listboxes elsewhere say "Please select" / "Please select one or more" (Helsing, typo "ore" included).
+const PLACEHOLDER_RE =
+  /^(select one|select a value|bitte (aus)?w(ä|ae)hlen|ausw(ä|ae)hlen|wert ausw(ä|ae)hlen|choose one|sélectionner une valeur|--|(please )?(select|choose)( one( or| ore)? more| an? option)?(\.\.\.|…)?)$/i;
 
 function listOptions(list: ParentNode): HTMLElement[] {
   return Array.from(list.querySelectorAll<HTMLElement>("[role='option']")).filter(
@@ -157,8 +159,13 @@ function openList(btn: HTMLElement): HTMLElement | null {
   return list && listOptions(list).length > 0 ? list : null;
 }
 
+/** Escape on the button (Workday), then on the list itself while it is still open (Headless UI listens only there). */
 function closeList(btn: HTMLElement): void {
   btn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+  if (btn.getAttribute("aria-expanded") !== "true") return;
+  const id = btn.getAttribute("aria-controls");
+  const list = id ? btn.ownerDocument.getElementById(id) : null;
+  list?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
 }
 
 async function readListbox(btn: HTMLElement): Promise<{ list: HTMLElement; options: HTMLElement[] } | null> {
@@ -177,6 +184,19 @@ export function listboxShownValue(btn: HTMLElement): string {
   return PLACEHOLDER_RE.test(text) ? "" : text;
 }
 
+/**
+ * The options of any `<button aria-haspopup="listbox">` (Workday, Headless UI's Listbox): opened,
+ * read and closed again. Undefined when the list never rendered.
+ */
+export async function listboxOptions(btn: HTMLElement): Promise<string[] | undefined> {
+  const wasOpen = openList(btn) !== null;
+  const opened = await readListbox(btn);
+  if (!opened) return undefined;
+  const texts = [...new Set(opened.options.map((o) => collapse(o.textContent ?? "")).filter(Boolean))];
+  if (!wasOpen) closeList(btn);
+  return texts.length > 0 ? texts : undefined;
+}
+
 /** Opens a Workday dropdown, clicks the option best matching `candidates`, and checks the button now shows it. */
 export async function pickFromListbox(btn: HTMLElement, candidates: string[]): Promise<boolean> {
   const shown = listboxShownValue(btn);
@@ -193,7 +213,8 @@ export async function pickFromListbox(btn: HTMLElement, candidates: string[]): P
   }
   clickLikeUser(opened.options[texts.indexOf(chosen)]);
   const took = await waitFor(() => normOption(listboxShownValue(btn)) === normOption(chosen), 1000);
-  if (!took) closeList(btn);
+  // A multi-select list (Headless UI, `aria-multiselectable`) stays open after a pick.
+  if (!took || btn.getAttribute("aria-expanded") === "true") closeList(btn);
   return Boolean(took);
 }
 
