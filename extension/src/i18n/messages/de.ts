@@ -315,6 +315,8 @@ export const de: Record<MessageKey, string> = {
   "rules.download": "Als {file} herunterladen",
   "rules.fromFile": "Aus Datei: {file}",
   "rules.savedLocally": "Nur auf diesem Gerät gespeichert. {error}",
+  "rules.defaultsInUse": "Leer: Anschreiben folgen den eingebauten Standardregeln.",
+  "rules.insertDefaults": "Standardregeln einfügen",
   "rules.upload": "Aus einer .md-/.txt-Datei hochladen",
   "search.clear": "Ergebnisse löschen",
   "search.editInSettings": "In den Einstellungen bearbeiten",

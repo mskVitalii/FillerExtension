@@ -3,6 +3,7 @@ import type { Profile } from "@/types/profile";
 import { requestTextStream } from "./client";
 import { HOUSE_STYLE_RULES, stripEmDashes } from "./house-style";
 import type { JobAnalysis } from "./job-analysis";
+import { effectiveGenerationRules } from "./default-generation-rules";
 
 export interface CoverLetterInput {
   profile: Profile;
@@ -16,7 +17,7 @@ export interface CoverLetterInput {
   postingLanguage?: string;
 }
 
-const SYSTEM_PROMPT = `You write tailored cover letters for job applications.
+export const COVER_LETTER_SYSTEM_PROMPT = `You write tailored cover letters for job applications.
 
 The user message holds the applicant's data as JSON, and may end with an
 "Applicant's rules" section written by the applicant themselves.
@@ -39,6 +40,13 @@ Priority, highest first. When two of these conflict, the higher one wins:
 4. The house style below. Its "no exceptions" means no exceptions of your
    own; an explicit applicant rule still overrides it.
 5. Tone and emphasis tailored to the job analysis provided.
+
+Logistics stay out of the letter: where the applicant lives, relocation or
+willingness to move, remote/on-site preferences, availability, start date,
+notice period, salary, visa or work permit. The profile's address and the
+Personal Legend's job-search status are there for application forms, not for
+the letter. Mention one of these only when the applicant's rules explicitly
+ask for it (e.g. a "special comment" there).
 
 Output plain prose paragraphs, no markdown headers.
 
@@ -72,9 +80,9 @@ export async function generateCoverLetter(input: CoverLetterInput, onDelta?: (de
     null,
     2,
   );
-  const userPrompt = data + applicantRulesSection(input.generationRules);
+  const userPrompt = data + applicantRulesSection(effectiveGenerationRules(input.generationRules));
 
-  const content = await requestTextStream(SYSTEM_PROMPT, userPrompt, onDelta ?? (() => {}));
+  const content = await requestTextStream(COVER_LETTER_SYSTEM_PROMPT, userPrompt, onDelta ?? (() => {}));
   return stripEmDashes(content);
 }
 

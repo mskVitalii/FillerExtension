@@ -315,6 +315,8 @@ export const ru: Record<MessageKey, string> = {
   "rules.download": "Скачать как {file}",
   "rules.fromFile": "Из файла: {file}",
   "rules.savedLocally": "Сохранено только на этом устройстве. {error}",
+  "rules.defaultsInUse": "Поле пустое — письма пишутся по встроенным правилам по умолчанию.",
+  "rules.insertDefaults": "Вставить правила по умолчанию",
   "rules.upload": "Загрузить из файла .md / .txt",
   "search.clear": "Очистить результаты",
   "search.editInSettings": "Изменить в настройках",

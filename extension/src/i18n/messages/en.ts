@@ -313,6 +313,8 @@ export const en = {
   "rules.download": "Download as {file}",
   "rules.fromFile": "From file: {file}",
   "rules.savedLocally": "Saved on this device only. {error}",
+  "rules.defaultsInUse": "Empty: cover letters follow the built-in default rules.",
+  "rules.insertDefaults": "Insert default rules",
   "rules.upload": "Upload from a .md / .txt file",
   "search.clear": "Clear results",
   "search.editInSettings": "Edit in Settings",

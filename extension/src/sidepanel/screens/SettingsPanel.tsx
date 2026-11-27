@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { AiFallbackSettings } from "@/components/AiFallbackSettings";
 import { CvLibraryItem } from "@/components/CvLibraryItem";
+import { DEFAULT_GENERATION_RULES } from "@/features/openai/default-generation-rules";
 import { RulesEditor } from "@/components/RulesEditor";
 import { FaqAnswerBubble, FaqChatDivider, FaqQuestionBubble } from "@/components/FaqChat";
 import { useI18n } from "@/i18n/react";
@@ -828,6 +829,7 @@ export function SettingsPanel({
             load={getGenerationRules}
             save={saveGenerationRules}
             onSaved={onGenerationRulesChange}
+            defaults={DEFAULT_GENERATION_RULES}
           />
         </CardContent>
       </Card>

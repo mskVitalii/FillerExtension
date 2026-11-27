@@ -16,6 +16,8 @@ interface RulesEditorProps {
   load: () => Promise<{ content: string; sourceFileName?: string } | null>;
   save: (content: string, sourceFileName?: string) => Promise<void>;
   onSaved: (content: string) => void;
+  /** Rules the AI uses while this field is empty — offered as a starting point. */
+  defaults?: string;
 }
 
 /**
@@ -25,7 +27,7 @@ interface RulesEditorProps {
  * away; the file's name is kept so the download gives the same file back
  * (with any edits made here since).
  */
-export function RulesEditor({ initial, placeholder, defaultFileName, load, save, onSaved }: RulesEditorProps) {
+export function RulesEditor({ initial, placeholder, defaultFileName, load, save, onSaved, defaults }: RulesEditorProps) {
   const t = useT();
   const [draft, setDraft] = useState(initial);
   const [sourceFileName, setSourceFileName] = useState<string | undefined>();
@@ -117,9 +119,17 @@ export function RulesEditor({ initial, placeholder, defaultFileName, load, save,
       </div>
       {sourceFileName && <p className="text-[11px] text-muted-foreground">{t("rules.fromFile", { file: sourceFileName })}</p>}
       {error && <p className="text-xs text-destructive">{error}</p>}
-      <Button size="sm" onClick={() => void persist(draft)} disabled={saving || draft === initial} className="w-fit">
-        {saving ? t("common.saving") : t("common.save")}
-      </Button>
+      {defaults && !draft.trim() && <p className="text-[11px] text-muted-foreground">{t("rules.defaultsInUse")}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => void persist(draft)} disabled={saving || draft === initial} className="w-fit">
+          {saving ? t("common.saving") : t("common.save")}
+        </Button>
+        {defaults && !draft.trim() && (
+          <Button size="sm" variant="outline" onClick={() => setDraft(defaults)} className="w-fit">
+            {t("rules.insertDefaults")}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

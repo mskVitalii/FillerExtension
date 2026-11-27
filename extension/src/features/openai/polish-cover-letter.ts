@@ -3,6 +3,7 @@ import { HOUSE_STYLE_RULES, stripEmDashes } from "./house-style";
 import { CONTENT_SCHEMA, type ContentResult } from "./schemas";
 import type { SlopFinding } from "@/features/cover-letter/slop-detector";
 import { applicantRulesSection } from "./cover-letter";
+import { effectiveGenerationRules } from "./default-generation-rules";
 
 const SYSTEM_PROMPT = `You are a sharp human editor cleaning up a cover letter draft.
 
@@ -47,7 +48,7 @@ export async function polishCoverLetter(
       },
       null,
       2,
-    ) + applicantRulesSection(generationRules);
+    ) + applicantRulesSection(effectiveGenerationRules(generationRules));
 
   const result = await requestStructured<ContentResult>({
     schemaName: "cover_letter_polish",
