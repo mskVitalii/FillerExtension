@@ -19,8 +19,10 @@ export interface CoverLetterInput {
 
 export const COVER_LETTER_SYSTEM_PROMPT = `You write tailored cover letters for job applications.
 
-The user message holds the applicant's data as JSON, and may end with an
-"Applicant's rules" section written by the applicant themselves.
+The user message has three parts, in this order: "1. The applicant" (their
+data as JSON), "2. The job" (the posting, its analysis and the language to
+write in) and "3. Instructions" (what to do now, then the "Applicant's rules"
+written by the applicant themselves, when there are any).
 
 Priority, highest first. When two of these conflict, the higher one wins:
 1. Facts. Use ONLY facts present in the provided profile, CV text, and
@@ -68,22 +70,31 @@ ${HOUSE_STYLE_RULES}`;
  * drifted from.
  */
 export async function generateCoverLetter(input: CoverLetterInput, onDelta?: (delta: string) => void): Promise<string> {
-  const data = JSON.stringify(
-    {
-      profile: input.profile,
-      cvText: input.cvText,
-      personalLegend: input.personalLegend,
-      job: input.job,
-      analysis: input.analysis,
-      postingLanguage: input.postingLanguage || undefined,
-    },
-    null,
-    2,
-  );
-  const userPrompt = data + applicantRulesSection(effectiveGenerationRules(input.generationRules));
-
-  const content = await requestTextStream(COVER_LETTER_SYSTEM_PROMPT, userPrompt, onDelta ?? (() => {}));
+  const content = await requestTextStream(COVER_LETTER_SYSTEM_PROMPT, coverLetterUserPrompt(input), onDelta ?? (() => {}));
   return stripEmDashes(content);
+}
+
+/**
+ * The user message, in three parts: what doesn't change between postings first (the applicant —
+ * the same bytes for every letter, so OpenAI's prompt cache serves them), then the job and its
+ * analysis, then the instructions and the applicant's rules last, where they're least forgotten.
+ */
+export function coverLetterUserPrompt(input: CoverLetterInput): string {
+  const json = (v: unknown) => JSON.stringify(v, null, 2);
+  const language = input.postingLanguage ? `Write the whole letter in ${input.postingLanguage}, with the salutation and closing native speakers expect.` : "Write the letter in the posting's language.";
+  return [
+    "## 1. The applicant",
+    "",
+    json({ profile: input.profile, cvText: input.cvText, personalLegend: input.personalLegend }),
+    "",
+    "## 2. The job",
+    "",
+    json({ job: input.job, analysis: input.analysis, postingLanguage: input.postingLanguage || undefined }),
+    "",
+    "## 3. Instructions",
+    "",
+    `Write the cover letter for the job in part 2, from the applicant's facts in part 1 only. ${language} No logistics (where the applicant lives, relocation, availability, notice period, salary, visa) unless the rules below ask for them. Plain prose paragraphs, nothing before the greeting.`,
+  ].join("\n") + applicantRulesSection(effectiveGenerationRules(input.generationRules));
 }
 
 /**

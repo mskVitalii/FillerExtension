@@ -462,6 +462,8 @@ export async function requestTextStream(
       const res = await postResponses(apiKey, {
         model: resolvedModel,
         stream: true,
+        // The letters' shared prefix (system prompt + the applicant) is routed to the same cache.
+        prompt_cache_key: "filler-cover-letter",
         input: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
