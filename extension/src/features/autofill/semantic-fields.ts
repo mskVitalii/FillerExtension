@@ -9,9 +9,11 @@ export const FIELD_PATTERNS: Record<ProfileFieldKey, RegExp[]> = {
   // "Titel"/"Anredetitel" on a German form is the *academic* title (Dr., Prof.), never Mr/Ms —
   // `/^title$/` only counts on a choice field (`CHOICE_ONLY_PATTERNS` below), where it is the
   // English "Title: Mr/Ms/Mx" picker. "Geschlecht"/"gender" is asked instead of a salutation by
-  // many German ATS (rexx: Männlich/Weiblich/Divers); the salutation's options map onto it.
-  salutation: [/salutation/i, /anrede(?!titel)/i, /^title$/i, /geschlecht/i, /\bgender\b/i],
+  // many German ATS (rexx: Männlich/Weiblich/Divers): that is the `gender` field, filled from the
+  // profile's gender, or from the salutation's matching spelling when none is set.
+  salutation: [/salutation/i, /anrede(?!titel)/i, /^title$/i],
   pronouns: [/pronoun/i],
+  gender: [/geschlecht/i, /\bgender\b/i],
   firstName: [/first[\s_-]?name/i, /given[\s_-]?name/i, /vorname/i, /\bfname\b/i, /^first$/i],
   // "First and last name" (Ashby) / "Vor- und Nachname" ask for the *full* name: the lookbehinds
   // keep lastName (tested before fullName) from claiming them.
@@ -95,7 +97,8 @@ export const FIELD_PATTERNS: Record<ProfileFieldKey, RegExp[]> = {
  * "Title" box is an academic title or a job title, not Mr/Ms.
  */
 export const CHOICE_ONLY_PATTERNS: Partial<Record<ProfileFieldKey, RegExp[]>> = {
-  salutation: [/^title$/i, /geschlecht/i, /gender/i],
+  salutation: [/^title$/i],
+  gender: [/geschlecht/i, /gender/i],
 };
 
 /**

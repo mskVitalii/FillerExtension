@@ -17,6 +17,7 @@ import {
   EMPTY_PROFILE,
   SALUTATION_OPTIONS,
   PRONOUN_OPTIONS,
+  GENDER_OPTIONS,
   type CustomField,
   type CvMeta,
   type CvSettings,
@@ -874,6 +875,15 @@ export function SettingsPanel({
                 <Select value={profile.pronouns} onChange={(e) => updateField(field, e.target.value)}>
                   <option value="">{t("common.select")}</option>
                   {PRONOUN_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </Select>
+              ) : field === "gender" ? (
+                <Select value={profile.gender} onChange={(e) => updateField(field, e.target.value)}>
+                  <option value="">{t("common.select")}</option>
+                  {GENDER_OPTIONS.map((option) => (
                     <option key={option} value={option}>
                       {option}
                     </option>

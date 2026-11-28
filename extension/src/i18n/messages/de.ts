@@ -310,6 +310,7 @@ export const de: Record<MessageKey, string> = {
   "profile.phone": "Telefon",
   "profile.postalCode": "Postleitzahl",
   "profile.pronouns": "Pronomen",
+  "profile.gender": "Geschlecht",
   "profile.salutation": "Anrede",
   "profile.website": "Website",
   "rules.download": "Als {file} herunterladen",

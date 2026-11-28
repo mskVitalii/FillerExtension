@@ -8,7 +8,7 @@
  * Matching is always case-insensitive; the casing below is only how the spellings read.
  */
 
-type Group = "female" | "male" | "diverse";
+type Group = "female" | "male" | "diverse" | "undisclosed";
 
 const SPELLINGS: Record<Group, string[]> = {
   female: [
@@ -22,6 +22,11 @@ const SPELLINGS: Record<Group, string[]> = {
   diverse: [
     "Divers", "Diverse", "Mx", "Mx.", "neutral", "neutrale Anrede", "other", "non-binary", "nicht-binär",
     "nichtbinär", "non-binaire", "d", "gender_diverse",
+  ],
+  // The profile's gender "Prefer not to say" (Settings), as forms offer it.
+  undisclosed: [
+    "Prefer not to say", "I prefer not to say", "Prefer not to answer", "I prefer not to answer", "Decline to state",
+    "Keine Angabe", "Ohne Angabe", "Möchte ich nicht angeben", "Not specified",
   ],
 };
 

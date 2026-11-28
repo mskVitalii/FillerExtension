@@ -64,6 +64,10 @@ function fillWithAdapter(el: HTMLElement, field: ProfileFieldKey, value: string,
 }
 
 function profileValue(profile: Profile, field: ProfileFieldKey): string {
+  // Gender and salutation are spellings of the same answer (`lib/salutation.ts`): a form asking
+  // for one the profile leaves empty gets the other's matching option ("Ms" → "Female").
+  if (field === "gender") return profile.gender || profile.salutation || "";
+  if (field === "salutation") return profile.salutation || profile.gender || "";
   return profile[field] ?? "";
 }
 
@@ -100,7 +104,7 @@ async function fillSemanticField(el: HTMLElement, field: ProfileFieldKey, value:
 
   // "Ms" on a German form is "Frau", on Personio's gender select "Female": try every spelling
   // of the same salutation against the options. Typed verbatim only into a free-text field.
-  if (field === "salutation") {
+  if (field === "salutation" || field === "gender") {
     const candidates = salutationCandidates(value);
     if (el instanceof HTMLSelectElement) return candidates.some((candidate) => fillElement(el, candidate));
     if (isComboboxLike(el) && isReactSelectLike(el)) {
@@ -295,7 +299,7 @@ async function autofillRun(
     }
   }
 
-  filled += fillSalutationRadios(profile.salutation, stats);
+  filled += fillSalutationRadios(profile, stats);
 
   const { password: generatedPassword, filled: passwordFilled } = fillRegistrationPassword(elements);
   filled += passwordFilled;
@@ -501,8 +505,8 @@ function hasNumericOption(select: HTMLSelectElement): boolean {
  * label reads as one, gets the option matching the profile's salutation. A group the page
  * already answered is left alone.
  */
-function fillSalutationRadios(salutation: string, stats: FillFieldStat[]): number {
-  if (!salutation) return 0;
+function fillSalutationRadios(profile: Profile, stats: FillFieldStat[]): number {
+  if (!profile.salutation && !profile.gender) return 0;
   const groups = new Map<string, HTMLInputElement[]>();
   for (const el of queryFillableDeep('input[type="radio"]')) {
     if (!(el instanceof HTMLInputElement) || el.disabled || !el.name) continue;
@@ -514,10 +518,14 @@ function fillSalutationRadios(salutation: string, stats: FillFieldStat[]): numbe
   for (const radios of groups.values()) {
     if (radios.some((r) => r.checked)) continue;
     const labels = radios.map(radioOptionLabel);
-    const isSalutation = looksLikeSalutationOptions(labels) || detectSemanticField(radios[0]) === "salutation";
+    const detected = detectSemanticField(radios[0]);
+    const isSalutation = looksLikeSalutationOptions(labels) || detected === "salutation" || detected === "gender";
     if (!isSalutation) continue;
-    const match = radios.find((r, i) => salutationMatches(labels[i], salutation) || salutationMatches(r.value, salutation));
-    const stat: FillFieldStat = { kind: "radio", field: "salutation", label: labels.join(" / ").slice(0, 120), filler: "failed" };
+    const field = detected === "gender" ? "gender" : "salutation";
+    const value = profileValue(profile, field);
+    if (!value) continue;
+    const match = radios.find((r, i) => salutationMatches(labels[i], value) || salutationMatches(r.value, value));
+    const stat: FillFieldStat = { kind: "radio", field, label: labels.join(" / ").slice(0, 120), filler: "failed" };
     stats.push(stat);
     if (match && setChecked(match, true)) {
       stat.filler = "filled";

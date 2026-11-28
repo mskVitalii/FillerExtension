@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, Suspense, lazy, type DragEvent } from "react";
+import { salutationMatches } from "@/lib/salutation";
 import { projectOf } from "@/features/projects/registry";
 import { currentProjectId } from "@/features/projects/scope";
 import { ProjectSwitcher } from "@/components/ProjectSwitcher";
@@ -1031,10 +1032,15 @@ export function MainView({
       return [...prev, ...fresh.filter((q) => !q.locator?.tag || !prevTags.has(q.locator.tag))];
     });
 
-    // A pronoun choice is answered straight from the profile — no model call.
+    // A pronoun choice, and a gender choice offering the profile's gender in some spelling, are
+    // answered straight from the profile — no model call.
     const seed: Record<string, string> = {};
     for (const q of fresh) {
       if (profile.pronouns && /\bpronoun/i.test(q.question)) seed[questionAnswerKey(q)] = profile.pronouns;
+      else if (profile.gender && /\bgender\b|geschlecht/i.test(q.question)) {
+        const option = q.options?.find((o) => salutationMatches(o, profile.gender));
+        if (option) seed[questionAnswerKey(q)] = option;
+      }
     }
     if (Object.keys(seed).length > 0) setQuestionAnswers((prev) => ({ ...prev, ...seed }));
     void answerAndFillQuestions(fresh, job, seed);

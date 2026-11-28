@@ -19,7 +19,7 @@ export const personio: AtsAdapter = {
   mapField(el) {
     const name = el.getAttribute("name");
     if (name === "location" && el instanceof HTMLInputElement) return "city";
-    if (name === "gender" && el instanceof HTMLSelectElement) return "salutation";
+    if (name === "gender" && el instanceof HTMLSelectElement) return "gender";
     return undefined;
   },
   fallbackFileInput(kind, doc) {

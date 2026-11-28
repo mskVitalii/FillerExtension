@@ -23,7 +23,7 @@ describe("field detection", () => {
     ['<label for="t">Titel:</label><input id="t" name="title">', null],
     ['<label for="t">Title</label><select id="t" name="title"><option>Mr</option><option>Ms</option></select>', "salutation"],
     ['<label for="t">Anredetitel</label><select id="t"><option>Dr.</option></select>', null],
-    ['<label for="g">Geschlecht</label><select id="g"><option>Weiblich</option></select>', "salutation"],
+    ['<label for="g">Geschlecht</label><select id="g"><option>Weiblich</option></select>', "gender"],
     ['<label for="a">Adresszusatz:</label><input id="a" name="address1">', null],
     ['<label for="a">Straße:</label><input id="a" name="address2">', "address"],
     ['<label for="p">Telefon alternativ:</label><input id="p" name="alternativeTelephone">', null],
@@ -92,6 +92,22 @@ describe("autofill", () => {
     expect(el<HTMLSelectElement>("#a").value).toBe("f");
     expect(el<HTMLInputElement>('input[value="2"]').checked).toBe(true);
     expect(salutationCandidates("Herr")).toContain("male");
+  });
+
+  it("fills a gender question from the profile's gender, and from the salutation when it has none", async () => {
+    const html = `
+      <label for="g">Geschlecht</label><select id="g"><option value="">--</option><option value="w">Weiblich</option><option value="m">Männlich</option><option value="d">Divers</option></select>
+      <label for="a">Anrede</label><select id="a"><option value="">--</option><option value="h">Herr</option><option value="f">Frau</option></select>`;
+    form(html);
+    await autofillDocument({ ...testProfile(), salutation: "", gender: "Non-binary" });
+    expect(el<HTMLSelectElement>("#g").value).toBe("d");
+    form(html);
+    await autofillDocument({ ...testProfile(), gender: "Male" });
+    expect(el<HTMLSelectElement>("#g").value).toBe("m");
+    expect(el<HTMLSelectElement>("#a").value).toBe("f");
+    form(html);
+    await autofillDocument(testProfile());
+    expect(el<HTMLSelectElement>("#g").value).toBe("w");
   });
 
   it("fills a jQuery UI selectmenu through its hidden select and repaints it", async () => {

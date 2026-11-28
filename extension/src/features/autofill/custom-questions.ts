@@ -315,7 +315,7 @@ function radioQuestions(offset: number): CustomQuestion[] {
     if (radios.some((r) => r.checked) || radios.every((r) => !isVisibleRadio(r))) continue;
     // A voluntary EEO / demographic survey stays unanswered (ats/).
     if (radios.some(isAtsIgnored)) continue;
-    if (looksLikeSalutationOptions(options) || detectSemanticField(radios[0]) === "salutation") continue;
+    if (looksLikeSalutationOptions(options) || ["salutation", "gender"].includes(detectSemanticField(radios[0]) ?? "")) continue;
     if (!question || options.length < 2) continue;
     out.push({
       id: `question-${offset + out.length}`,

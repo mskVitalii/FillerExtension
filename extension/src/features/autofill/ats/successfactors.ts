@@ -155,7 +155,7 @@ export async function pickUi5Option(el: HTMLElement, candidates: string[]): Prom
 
 function candidatesFor(field: ProfileFieldKey, value: string): string[] {
   if (field === "country") return countryCandidates(value);
-  if (field === "salutation") return salutationCandidates(value);
+  if (field === "salutation" || field === "gender") return salutationCandidates(value);
   return [value];
 }
 
@@ -299,7 +299,7 @@ export const successfactors: AtsAdapter = {
 
   fillField(el, field, value) {
     if (isUi5Select(el) || isUi5ComboBox(el)) return pickUi5Option(el, candidatesFor(field, value));
-    if (field === "salutation" && el instanceof HTMLSelectElement) {
+    if ((field === "salutation" || field === "gender") && el instanceof HTMLSelectElement) {
       const texts = Array.from(el.options).map((o) => collapse(o.textContent ?? ""));
       const chosen = pickBestOption(texts, salutationCandidates(value));
       return Promise.resolve(chosen ? fillElement(el, chosen) : false);

@@ -8,10 +8,18 @@ export type Salutation = (typeof SALUTATION_OPTIONS)[number];
 /** Pronoun choices offered in Settings — a `<select>`, matched against the page's own radio/select options. */
 export const PRONOUN_OPTIONS = ["he/him", "she/her", "they/them", "prefer not to say"] as const;
 
+/**
+ * Gender choices offered in Settings. A form's own spelling ("Männlich", "Diverse", "m") is matched
+ * through the same spellings as the salutation (`lib/salutation.ts`), so these stay plain English.
+ */
+export const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"] as const;
+
 export interface Profile {
   salutation: string;
   /** e.g. "he/him", "she/her", "they/them" — asked by many application forms, often as a radio group. */
   pronouns: string;
+  /** "Male", "Female", "Non-binary"… — what a "Gender"/"Geschlecht" question gets; empty falls back to the salutation. */
+  gender: string;
   firstName: string;
   lastName: string;
   fullName: string;
@@ -31,6 +39,7 @@ export interface Profile {
 export const EMPTY_PROFILE: Profile = {
   salutation: "",
   pronouns: "",
+  gender: "",
   firstName: "",
   lastName: "",
   fullName: "",

@@ -310,6 +310,7 @@ export const ru: Record<MessageKey, string> = {
   "profile.phone": "Телефон",
   "profile.postalCode": "Почтовый индекс",
   "profile.pronouns": "Местоимения",
+  "profile.gender": "Пол",
   "profile.salutation": "Обращение",
   "profile.website": "Сайт",
   "rules.download": "Скачать как {file}",

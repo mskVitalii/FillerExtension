@@ -308,6 +308,7 @@ export const en = {
   "profile.phone": "Phone",
   "profile.postalCode": "Postal code",
   "profile.pronouns": "Pronouns",
+  "profile.gender": "Gender",
   "profile.salutation": "Salutation",
   "profile.website": "Website",
   "rules.download": "Download as {file}",

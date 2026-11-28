@@ -14,8 +14,9 @@ export const NO_OPTION = "(none of these)";
 export const NOT_PROFILE = "(not a profile field)";
 
 const PROFILE_FIELDS: Record<ProfileFieldKey, string> = {
-  salutation: "Salutation / title / gender as a form of address (Mr, Ms, Frau, Herr).",
+  salutation: "Salutation / title as a form of address (Mr, Ms, Frau, Herr).",
   pronouns: "Preferred pronouns (she/her, he/him).",
+  gender: "The applicant's gender (Male, Female, Diverse / Geschlecht) — not a voluntary diversity survey.",
   firstName: "The applicant's first / given name only.",
   lastName: "The applicant's last / family name only.",
   fullName: "The applicant's full name in one box.",

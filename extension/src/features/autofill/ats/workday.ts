@@ -338,7 +338,7 @@ function countryValueCandidates(value: string): string[] {
 
 function candidatesFor(field: ProfileFieldKey, value: string): string[] {
   if (field === "country") return countryValueCandidates(value);
-  if (field === "salutation") return salutationCandidates(value);
+  if (field === "salutation" || field === "gender") return salutationCandidates(value);
   return [value];
 }
 
