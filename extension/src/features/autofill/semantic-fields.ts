@@ -112,6 +112,10 @@ export const FIELD_VETO_PATTERNS: Partial<Record<ProfileFieldKey, RegExp[]>> = {
   phone: [/alternativ|alternate|secondary|zweit|weitere|\bfax\b/i],
   // Nationality, a birthplace or time abroad is not the country the applicant lives in.
   country: [/nationalit|staatsangeh|citizenship|ausland|abroad|geburt|birth/i],
+  // A job-alert / newsletter sign-up beside the form is no application e-mail (Factorial's "Jetzt
+  // ähnliche Jobs per E-Mail erhalten", Workfully's "Join our newsletter"): filled, it subscribed the
+  // applicant and the agent's self-check held the application over it.
+  email: [/newsletter|job[\s-]*alerts?|jobs? per e-?mail|ähnliche (jobs|stellen)|similar (jobs|roles|positions)|stellen-?alarm|job-?agent|subscribe|abonnier/i],
 };
 
 /**

@@ -1,6 +1,7 @@
 import { collapse } from "./field-signal";
 import { fillElement, typeSearchText } from "./native-setter";
 import { noteSeenOptions } from "./option-capture";
+import { nameVariants } from "./country-names";
 
 /**
  * Shared react-select-style "flyout" combobox handling (spec_5 section A;
@@ -336,6 +337,8 @@ interface ComboboxPickAttempt {
    * the two apart.
    */
   menuOpened: boolean;
+  /** How many option rows the opened menu rendered (0 when it never opened). */
+  rows?: number;
 }
 
 /**
@@ -370,9 +373,9 @@ async function attemptComboboxPick(
     const texts = options.map((opt) => collapse(opt.textContent ?? ""));
     noteSeenOptions(texts);
     const chosen = pickOption(texts);
-    if (!chosen) return { picked: false, menuOpened: true };
+    if (!chosen) return { picked: false, menuOpened: true, rows: options.length };
     const target = options[texts.indexOf(chosen)];
-    if (!target) return { picked: false, menuOpened: true };
+    if (!target) return { picked: false, menuOpened: true, rows: options.length };
 
     // react-select commits the choice in the option's onClick; the menu's
     // own mousedown handler keeps the input from blurring first. Mirrors
@@ -482,16 +485,57 @@ const ANSWER_SEARCH_TIMEOUT_MS = 1200;
  * typing fallback — some of those do accept free text once open.
  */
 export async function fillComboboxAnswer(el: HTMLElement, answer: string): Promise<boolean> {
-  const pick = (texts: string[]) => bestTextMatch(texts, answer);
+  // A country goes by any of its names: "Germany" is "Deutschland" on a German form, "Russia" is
+  // listed as "Russian Federation" (country-names.ts). The answer's own spelling is tried first.
+  const variants = nameVariants(answer);
+  const pick = (texts: string[]) => bestVariantMatch(texts, variants);
   const attempt = await attemptComboboxPick(el, pick, true);
   if (attempt.picked) return true;
+  const searchable = el instanceof HTMLInputElement && isComboboxLike(el);
+  // A long list that renders only its first rows (a lazy / virtualized country list showing
+  // "Afghanistan … Cameroon"): no match among them doesn't mean it isn't there. The widget's own
+  // search narrows it — type the answer (then its other names) and click the row that comes up.
+  // A react-select's input is exactly that search box.
+  // A short list is the whole list: only one long enough to be cut off is searched.
+  if (searchable && isFlyoutOnly(el) && attempt.menuOpened && (attempt.rows ?? 0) >= LAZY_LIST_ROWS) {
+    for (const query of variants.slice(0, 3)) {
+      if (await searchAndPick(el as HTMLInputElement, query, pick, LAZY_SEARCH_TIMEOUT_MS, false)) return true;
+    }
+  }
   // A react-select that opened but had no matching row doesn't accept free text either.
   if (isComboboxLike(el) && isReactSelectLike(el)) return false;
   if (!attempt.menuOpened && isComboboxLike(el) && isFlyoutOnly(el)) return false;
-  if (el instanceof HTMLInputElement && isComboboxLike(el) && !isFlyoutOnly(el)) {
-    if (await searchAndPick(el, answer, pick, ANSWER_SEARCH_TIMEOUT_MS, true)) return true;
+  if (searchable && !isFlyoutOnly(el)) {
+    for (const query of variants.slice(0, 3)) {
+      if (await searchAndPick(el as HTMLInputElement, query, pick, ANSWER_SEARCH_TIMEOUT_MS, true)) return true;
+    }
   }
   return fillElement(el, answer);
+}
+
+/** How long a lazy list's search may take to bring its rows (it may fetch them). */
+const LAZY_SEARCH_TIMEOUT_MS = 2000;
+/** Rows a menu shows before it may be one that renders only the start of a long list. */
+const LAZY_LIST_ROWS = 8;
+
+/**
+ * The option for any of `variants` (one answer's spellings, its own first): an exact match on any of
+ * them beats a partial one, and the answer's own spelling beats the others'.
+ */
+export function bestVariantMatch(texts: string[], variants: string[]): string | null {
+  const exact = (v: string) => {
+    const hit = bestTextMatch(texts, v);
+    return hit && normText(hit) === normText(v) ? hit : null;
+  };
+  for (const v of variants) {
+    const hit = exact(v);
+    if (hit) return hit;
+  }
+  for (const v of variants) {
+    const hit = bestTextMatch(texts, v);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /**
