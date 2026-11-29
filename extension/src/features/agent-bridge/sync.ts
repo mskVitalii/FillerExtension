@@ -25,6 +25,14 @@ import { projectStorageKey } from "@/features/projects/scope";
  * (FAQ entries with an `agent-…` id) are adopted into Filler's own FAQ first
  * (`mergeAgentFaq`, same-question dedupe), so the export that follows carries
  * them and the agent drops its own copies.
+ *
+ * All of that is only for an agent that isn't signed in to Google. An agent
+ * that syncs with Google Drive itself (`drive: true` from `GET /api/sync`)
+ * reads and writes the same appDataFolder documents as the extension, and
+ * Drive is then the single source of truth: the extension sends it none of
+ * them and adopts nothing from it. (Pushing this browser's copy as well used
+ * to overwrite the agent's own edits — an FAQ entry deleted in the app came
+ * back with the next upload.)
  */
 
 const STATE_KEY = "agentBridgeSync";
@@ -78,14 +86,14 @@ export async function lastAgentSync(): Promise<number | null> {
   return (await readState())?.syncedAt ?? null;
 }
 
-async function agentSyncState(settings: AgentBridgeSettings): Promise<{ hash: string; agentFaq: FaqEntry[] }> {
+async function agentSyncState(settings: AgentBridgeSettings): Promise<{ hash: string; agentFaq: FaqEntry[]; drive: boolean }> {
   const res = await fetch(`${agentBaseUrl(settings)}/api/sync`, {
     headers: { Authorization: `Bearer ${settings.token}`, ...(await projectHeaders()) },
     signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) throw new Error(`Agent answered ${res.status}.`);
-  const data = (await res.json()) as { hash?: string; agentFaq?: FaqEntry[] };
-  return { hash: data.hash ?? "", agentFaq: Array.isArray(data.agentFaq) ? data.agentFaq : [] };
+  const data = (await res.json()) as { hash?: string; agentFaq?: FaqEntry[]; drive?: boolean };
+  return { hash: data.hash ?? "", agentFaq: Array.isArray(data.agentFaq) ? data.agentFaq : [], drive: data.drive === true };
 }
 
 function normalizeQuestion(text: string): string {
@@ -169,6 +177,15 @@ async function pushNewFillRuns(settings: AgentBridgeSettings): Promise<void> {
   await chrome.storage.local.set({ [FILL_RUNS_KEY]: mark });
 }
 
+/** Asks an agent that syncs with Drive to pull it now (it also pushes its own pending edits first). */
+async function pullAgentDrive(settings: AgentBridgeSettings): Promise<void> {
+  await fetch(`${agentBaseUrl(settings)}/api/google/sync`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${settings.token}`, ...(await projectHeaders()) },
+    signal: AbortSignal.timeout(30000),
+  });
+}
+
 let inFlight: Promise<AgentSyncResult> | null = null;
 
 /**
@@ -188,6 +205,12 @@ async function runSync(settings: AgentBridgeSettings, force: boolean): Promise<A
   // Not tied to Drive: these live in this browser only.
   await Promise.all([pushSearchSettings(settings).catch(() => {}), pushNewFillRuns(settings).catch(() => {})]);
   const agentHash = agent.hash;
+  // The agent syncs with Drive itself: Drive is the one source of truth, nothing goes agent ↔ extension.
+  if (agent.drive) {
+    // Right before handing it a job: have it pull Drive now rather than at its next periodic sync.
+    if (force) await pullAgentDrive(settings).catch(() => undefined);
+    return { outcome: "unchanged", message: "The agent syncs through Google Drive.", syncedAt: state?.syncedAt ?? Date.now() };
+  }
   // Drive is the source of truth; without it the local caches may be empty or stale, and an
   // empty export would wipe the agent's copy.
   if (!google) {

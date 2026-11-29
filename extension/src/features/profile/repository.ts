@@ -13,8 +13,9 @@ import {
   type PersonalLegend,
   type Profile,
 } from "@/types/profile";
-import { getLocal, setLocal, type LocalStorageSchema } from "@/features/storage/local";
+import { getLocal, type LocalStorageSchema } from "@/features/storage/local";
 import {
+  adoptDriveCopy,
   isDrivePending,
   readCachedJson,
   readCachedText,
@@ -70,7 +71,7 @@ async function readLibrary<K extends LibraryCacheKey>(
   const remote = await tryReadDriveJson<LocalStorageSchema[K]>(fileName);
   if (!remote.reachable) return cached ?? ({ items: [], activeId: null } as LocalStorageSchema[K]);
   if (remote.value) {
-    if (JSON.stringify(remote.value) !== JSON.stringify(cached)) await setLocal(cacheKey, remote.value);
+    await adoptDriveCopy(cacheKey, remote.value);
     return remote.value;
   }
   // Drive is reachable and has no library yet: start one from this device's entries or the legacy single-file format.

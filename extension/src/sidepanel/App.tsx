@@ -75,6 +75,20 @@ export function App() {
     return () => chrome.storage.onChanged.removeListener(onChanged);
   }, []);
 
+  // Drive is the one source of truth, shared with the FillerAgent app: pull it again whenever the
+  // panel comes back into view, not only when it opens, so an FAQ answer deleted or edited in the
+  // app meanwhile is what this panel shows and fills.
+  useEffect(() => {
+    if (!googleConnected) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void syncFromDrive();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+    // `syncFromDrive` reads storage only; re-subscribing on every render isn't needed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleConnected]);
+
   // Job extraction (DOM/JSON-LD, in MainView) needs neither an OpenAI key nor
   // a Drive connection, so bootstrap no longer blocks on either — it only
   // records their state so MainView can prompt for them when an action that
