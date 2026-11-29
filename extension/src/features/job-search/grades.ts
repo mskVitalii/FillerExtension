@@ -22,6 +22,25 @@ const GRADE_IN_TITLE: Record<JobGrade, RegExp> = {
   ),
 };
 
+/**
+ * The grade a "what I don't want" term names on its own ("Senior", "Lead", "Staff", "Werkstudent"),
+ * or null. Such a term is a seniority, so it is looked up in the title only (`negative.ts`): a
+ * snippet saying "you'll work with senior engineers" isn't a senior posting.
+ */
+export function gradeNamedBy(term: string): JobGrade | null {
+  const t = term.trim();
+  for (const g of JOB_GRADES) {
+    const m = GRADE_IN_TITLE[g.id].exec(t);
+    if (m && m[0].length === t.length) return g.id;
+  }
+  return null;
+}
+
+/** Whether a title names `grade` ("Teamlead Data Science" → lead). */
+export function titleNamesGrade(title: string, grade: JobGrade): boolean {
+  return GRADE_IN_TITLE[grade].test(title);
+}
+
 /** The grades a job title names ("Senior Backend Engineer" → senior; "Junior / Senior …" → both). */
 export function gradesInTitle(title: string): JobGrade[] {
   return JOB_GRADES.filter((g) => GRADE_IN_TITLE[g.id].test(title)).map((g) => g.id);

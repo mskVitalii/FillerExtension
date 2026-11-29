@@ -102,3 +102,23 @@ describe("negativeInstruction", () => {
     expect(negativeInstruction(undefined)).toBe("");
   });
 });
+
+describe("splitByNegative — seniority terms", () => {
+  it("drops titles of an unwanted grade, in every way a title names it", () => {
+    const results = [
+      job("Senior Data Scientist"),
+      job("Teamlead Data Science (w/m/d)"),
+      job("Staff ML Engineer"),
+      job("Head of Data"),
+      job("Data Scientist", { snippet: "You'll work with senior engineers and a team lead." }),
+      job("Junior Data Analyst"),
+    ];
+    const { kept, hidden } = splitByNegative(results, "Senior, Lead, Staff");
+    expect(kept.map((r) => r.title)).toEqual(["Data Scientist", "Junior Data Analyst"]);
+    expect(hidden.map((h) => h.term)).toEqual(["Senior", "Lead", "Lead", "Lead"]);
+  });
+
+  it("works with lead-in negations", () => {
+    expect(splitByNegative([job("Sr. Backend Engineer")], "no senior").kept).toEqual([]);
+  });
+});

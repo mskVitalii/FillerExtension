@@ -1,5 +1,6 @@
 import type { JobSearchResult } from "@/types/job-search";
 import { createKeywordMatcher } from "@/features/keywords/match";
+import { gradeNamedBy, titleNamesGrade } from "./grades";
 
 /**
  * The Search tab's "what I don't want" field ("no crypto, no gambling, no
@@ -61,13 +62,21 @@ export interface NegativeMatcher {
  * Whole-word, Unicode-aware lookup of the negative terms in a result's
  * title, company and snippet (`keywords/match.ts`: "Java" ≠ "JavaScript").
  * Location is left out — "no on-site" must not drop a posting located in a
- * city that happens to share a word with a term.
+ * city that happens to share a word with a term. A seniority term ("Senior",
+ * "Lead", "Staff") is looked up in the title only, with every way a title
+ * names that grade ("Lead" also catches "Teamlead", "Head of", "Principal").
  */
 export function createNegativeMatcher(text: string): NegativeMatcher {
   const terms = offlineNegativeTerms(text);
   const keywords: string[] = [];
   const owner: string[] = [];
+  const grades: { grade: NonNullable<ReturnType<typeof gradeNamedBy>>; term: string }[] = [];
   for (const term of terms) {
+    const grade = gradeNamedBy(term);
+    if (grade) {
+      grades.push({ grade, term });
+      continue;
+    }
     for (const variant of variants(term)) {
       keywords.push(variant);
       owner.push(term);
@@ -76,6 +85,8 @@ export function createNegativeMatcher(text: string): NegativeMatcher {
   const find = createKeywordMatcher(keywords);
   return {
     match(result) {
+      const byGrade = grades.find((g) => titleNamesGrade(result.title, g.grade));
+      if (byGrade) return byGrade.term;
       if (keywords.length === 0) return null;
       const hit = find([result.title, result.company, result.snippet].join("\n"))[0];
       return hit ? owner[hit.keyword] : null;
