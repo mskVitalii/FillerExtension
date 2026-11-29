@@ -124,6 +124,7 @@ export const PROJECT_STORAGE_KEYS = new Set<string>([
   "lastCoverLetter",
   "jobSearchSuggestionCache",
   "driveSyncPending",
+  "driveSyncBase",
   // The statistics: which postings were worked on, per project.
   "activationLog",
   "agentBridgeSync",

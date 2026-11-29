@@ -153,3 +153,50 @@ describe("edits made while Drive is unreachable", () => {
     expect((driveStore.get("legendLibrary.json") as LegendLibrary).activeId).toBe("y");
   });
 });
+
+describe("FAQ shared with the FillerAgent app through Drive", () => {
+  const zip = { id: "a", question: "ZIP code", answer: "09126" };
+  const street = { id: "b", question: "Street Name", answer: "Vettersstrasse" };
+
+  it("an entry the app deleted in Drive doesn't come back from this browser's stale cache", async () => {
+    driveStore.set("faq.json", [zip, street]);
+    expect(await repo.getFaqAnswers()).toEqual([zip, street]);
+    // The app deletes "Street Name" in Drive; this browser hasn't pulled yet and saves a new answer.
+    driveStore.set("faq.json", [zip]);
+    const stale = await repo.getFaqAnswers();
+    await repo.saveFaqAnswers([...stale, { id: "c", question: "Notice period", answer: "1 month" }]);
+    expect(driveStore.get("faq.json")).toEqual([zip, { id: "c", question: "Notice period", answer: "1 month" }]);
+    expect(await repo.getFaqAnswers()).toEqual(driveStore.get("faq.json"));
+  });
+
+  it("a refresh drops the entry the app deleted, and a stale pending push can't bring it back", async () => {
+    driveStore.set("faq.json", [zip, street]);
+    await repo.getFaqAnswers();
+    online = false;
+    // Offline: this browser edits ZIP code (pending)…
+    await expect(repo.saveFaqAnswers([{ ...zip, answer: "10115" }, street])).rejects.toThrow();
+    // …while the app deletes "Street Name" in Drive.
+    driveStore.set("faq.json", [zip]);
+    online = true;
+    await refreshDriveCaches();
+    expect(driveStore.get("faq.json")).toEqual([{ ...zip, answer: "10115" }]);
+    expect(await repo.getFaqAnswers()).toEqual([{ ...zip, answer: "10115" }]);
+    expect(local.get("driveSyncPending")).toEqual([]);
+  });
+
+  it("an entry deleted here is removed from Drive, keeping what the app added meanwhile", async () => {
+    driveStore.set("faq.json", [zip, street]);
+    await repo.getFaqAnswers();
+    driveStore.set("faq.json", [zip, street, { id: "agent-1", question: "Salary", answer: "60k" }]);
+    await repo.saveFaqAnswers([zip]);
+    expect(driveStore.get("faq.json")).toEqual([zip, { id: "agent-1", question: "Salary", answer: "60k" }]);
+  });
+
+  it("a refresh pulls the app's deletion into a warm cache", async () => {
+    driveStore.set("faq.json", [zip, street]);
+    await repo.getFaqAnswers();
+    driveStore.set("faq.json", [street]);
+    expect(await refreshDriveCaches()).toBe(true);
+    expect(await repo.getFaqAnswers()).toEqual([street]);
+  });
+});

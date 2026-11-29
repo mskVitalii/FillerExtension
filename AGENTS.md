@@ -192,7 +192,11 @@ The panel merges the answer without overwriting fields the user edited meanwhile
   Cache-first never sees another browser's edits, so `refreshDriveCaches`
   (`storage/drive-cache.ts`, run on panel open and right after "Connect Google") re-pulls every
   cached document; a write whose Drive half failed is recorded in `driveSyncPending` and pushed
-  on that refresh instead of being overwritten. The CV/legend libraries never cache a result
+  on that refresh instead of being overwritten. A write never uploads the whole local copy:
+  it re-reads Drive and applies only what changed here since the copy last seen there
+  (`driveSyncBase`, three-way merge in `storage/merge3.ts`), so an entry deleted in another
+  browser or in the FillerAgent app (which reads/writes the same Drive files — with its Drive sync
+  on, `agent-bridge/sync.ts` sends it nothing directly) can't come back from a stale cache. The CV/legend libraries never cache a result
   read while Drive is unreachable, don't trust an empty cached library, and re-read Drive
   (`getLegendLibrary(true)`/`getCvLibrary(true)`) before every change so a stale list can't
   overwrite entries saved from another browser. Add a new cached document to `DRIVE_DOCS`.

@@ -74,6 +74,12 @@ export interface LocalStorageSchema {
    * pulling Drive's older copy over it (`storage/drive-cache.ts`).
    */
   driveSyncPending: string[];
+  /**
+   * Per cache key, the copy of that Drive document this device last saw in Drive (pulled or
+   * written) — the base of the three-way merge every Drive write does, so a stale cache can't
+   * bring back what another device or the FillerAgent app deleted (`storage/merge3.ts`).
+   */
+  driveSyncBase: Record<string, unknown>;
   /** When the extension first read each job posting URL (ISO) — the start of its time-to-apply (`ApplicationTiming`). Pruned after `WORK_START_TTL_DAYS`. */
   workStarts: Record<string, string>;
 }
