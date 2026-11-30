@@ -431,6 +431,46 @@ export async function streamWithWebSearch(prompt: string, onDelta: (delta: strin
   }
 }
 
+/** Routes every cover letter's shared prefix (system prompt + the applicant) to the same OpenAI prompt cache. */
+const COVER_LETTER_CACHE_KEY = "filler-cover-letter";
+
+/**
+ * The cover letter as one plain (non-streamed) Responses call, for a caller nobody watches live
+ * (the desktop agent). The streamed form never once came back with prompt-cache hits
+ * (`cached_tokens` 0 on hundreds of letters sharing a ~9k-token prefix minutes apart), while the
+ * same model's non-streamed calls read most of their input from the cache, so the agent's
+ * letters go this way.
+ */
+export async function requestText(systemPrompt: string, userPrompt: string, model?: string): Promise<string> {
+  const resolvedModel = model ?? (await getCoverLetterModel());
+  const full = await withClaudeFallback({
+    tier: await tierForModel(resolvedModel),
+    label: "Cover letter",
+    openai: async () => {
+      const apiKey = await getOpenAiApiKey();
+      if (!apiKey) throw new MissingApiKeyError();
+      const res = await postResponses(apiKey, {
+        model: resolvedModel,
+        prompt_cache_key: COVER_LETTER_CACHE_KEY,
+        input: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw openAiHttpError("OpenAI request", res.status, body);
+      }
+      const data = (await res.json()) as ResponsesApiOutput;
+      const message = data.output.find((item) => item.type === "message");
+      return message?.content?.filter((c) => c.type === "output_text").map((c) => c.text ?? "").join("") ?? "";
+    },
+    claude: (apiKey, claudeModel) => claudeTextStream({ apiKey, model: claudeModel, system: systemPrompt, user: userPrompt, onDelta: () => {} }),
+  });
+  if (!full) throw new OpenAiError("OpenAI response had no content.");
+  return full;
+}
+
 /**
  * Streaming counterpart to `requestStructured`, for the one call whose output the user watches
  * appear live (cover-letter generation) — deliberately plain text, not `text.format:
@@ -462,8 +502,7 @@ export async function requestTextStream(
       const res = await postResponses(apiKey, {
         model: resolvedModel,
         stream: true,
-        // The letters' shared prefix (system prompt + the applicant) is routed to the same cache.
-        prompt_cache_key: "filler-cover-letter",
+        prompt_cache_key: COVER_LETTER_CACHE_KEY,
         input: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },

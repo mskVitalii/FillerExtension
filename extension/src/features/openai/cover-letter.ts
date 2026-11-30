@@ -1,6 +1,6 @@
 import type { Job } from "@/types/job";
 import type { Profile } from "@/types/profile";
-import { requestTextStream } from "./client";
+import { requestText, requestTextStream } from "./client";
 import { HOUSE_STYLE_RULES, stripEmDashes } from "./house-style";
 import type { JobAnalysis } from "./job-analysis";
 import { effectiveGenerationRules } from "./default-generation-rules";
@@ -61,7 +61,8 @@ ${HOUSE_STYLE_RULES}`;
  * which can't usefully render mid-generation): the longest-running,
  * user-watched generation in the app, so `onDelta` lets the Side Panel show
  * the letter appearing live instead of a blank editor until the whole thing
- * lands. `stripEmDashes` still runs once on the assembled result — a
+ * lands. Without `onDelta` (the desktop agent, nobody watching) it's one plain
+ * call instead (`requestText`), which OpenAI's prompt cache serves. `stripEmDashes` still runs once on the assembled result — a
  * mid-stream chunk can end on a dash the next chunk turns into a comma, so
  * cleanup only makes sense against the full text.
  *
@@ -70,7 +71,10 @@ ${HOUSE_STYLE_RULES}`;
  * drifted from.
  */
 export async function generateCoverLetter(input: CoverLetterInput, onDelta?: (delta: string) => void): Promise<string> {
-  const content = await requestTextStream(COVER_LETTER_SYSTEM_PROMPT, coverLetterUserPrompt(input), onDelta ?? (() => {}));
+  // No one watching (the desktop agent): one plain call, which OpenAI's prompt cache serves.
+  const content = onDelta
+    ? await requestTextStream(COVER_LETTER_SYSTEM_PROMPT, coverLetterUserPrompt(input), onDelta)
+    : await requestText(COVER_LETTER_SYSTEM_PROMPT, coverLetterUserPrompt(input));
   return stripEmDashes(content);
 }
 
