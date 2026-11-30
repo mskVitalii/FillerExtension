@@ -53,6 +53,7 @@ export function buildOpenAiSearchPrompt(
   candidateBackground: string,
   excludeResults: JobSearchResult[] = [],
   focus?: string,
+  snippetLanguage?: string,
 ): string {
   const refinements = searchRefinements(query);
   const today = todayISO();
@@ -80,7 +81,7 @@ citations). Each object has exactly these string keys:
 - "salary": as stated, or "" — never guess.
 - "postedAt": YYYY-MM-DD when the posting states a date (resolve "3 days ago" against
   ${today}), else "".
-- "snippet": one sentence, at most 25 words, on why it fits this candidate.
+- "snippet": one sentence${snippetLanguage ? ` in ${snippetLanguage}` : ""}, at most 25 words, on why it fits this candidate.
 If you find no fitting posting, output nothing.`;
 }
 
@@ -110,6 +111,7 @@ export async function searchOpenAiJobs(
   stages?: JobSearchStageTiming[],
   onResults?: (results: JobSearchResult[]) => void,
   signal?: AbortSignal,
+  snippetLanguage?: string,
 ): Promise<OpenAiSearchOutcome> {
   const startedAt = performance.now();
   let firstAt: number | null = null;
@@ -125,7 +127,7 @@ export async function searchOpenAiJobs(
 
   const shards = await Promise.allSettled(
     OPENAI_SEARCH_SHARDS.map(async (shard) => {
-      const prompt = buildOpenAiSearchPrompt(query, candidateBackground, excludeResults, shard.focus);
+      const prompt = buildOpenAiSearchPrompt(query, candidateBackground, excludeResults, shard.focus, snippetLanguage);
       const parser = createListingLineParser((listing) => {
         const [job] = dropStalePostings([{ ...listing, source: "openai" }]);
         if (!job || !accept(job)) return;

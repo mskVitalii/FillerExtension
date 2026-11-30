@@ -46,6 +46,8 @@ export interface JobSearchOptions {
   jobsuche?: boolean;
   theirstack?: boolean;
   loopcv?: boolean;
+  /** The language OpenAI writes each posting's "why it fits" snippet in (FillerAgent: its dashboard's, e.g. "Russian"); absent: English. */
+  snippetLanguage?: string;
 }
 
 interface SideContext {
@@ -283,6 +285,6 @@ async function runProviderSearch(query: JobSearchQuery, options: JobSearchOption
     if (results.length > 0) options.onResults?.(results);
     return { results, resolvedQuery: resolved, ...(warnings.length ? { warnings } : {}), ...timing() };
   }
-  const { results, warnings } = await searchOpenAiJobs(query, background, options.excludeResults, stages, options.onResults, options.signal);
+  const { results, warnings } = await searchOpenAiJobs(query, background, options.excludeResults, stages, options.onResults, options.signal, options.snippetLanguage);
   return { results, resolvedQuery: query, ...(warnings.length ? { warnings } : {}), ...timing() };
 }
