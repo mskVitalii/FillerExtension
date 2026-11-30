@@ -49,6 +49,35 @@ export interface Application {
   status: ApplicationStatus;
   /** Time spent on this posting — set the first time it's marked applied. */
   timing?: ApplicationTiming;
+  /**
+   * The email thread about this application, oldest first: replies the FillerAgent desktop app
+   * found in Gmail and matched to it, and emails the agent sent for it. Written by the agent only
+   * (merged per `id`, `updatedAt` untouched); every write here spreads the existing record, which
+   * keeps it.
+   */
+  correspondence?: ApplicationMail[];
+}
+
+/** A reply's tag; absent = none of these. */
+export type ApplicationMailTag = "confirmation" | "code" | "rejection" | "interview";
+
+/** One email in an application's correspondence (FillerAgent `src/mail/thread.ts` `MailThreadEntry`). */
+export interface ApplicationMail {
+  /** The Gmail message id (received), or `out:<id>` (sent by the agent). */
+  id: string;
+  direction: "in" | "out";
+  /** ISO time it was received or sent. */
+  at: string;
+  /** The sender, "Name <address>" or the address/domain alone. */
+  from: string;
+  /** Sent mail: the recipients. */
+  to?: string;
+  subject: string;
+  text: string;
+  tag?: ApplicationMailTag;
+  threadId?: string;
+  /** Opens the message in Gmail. */
+  link?: string;
 }
 
 /**

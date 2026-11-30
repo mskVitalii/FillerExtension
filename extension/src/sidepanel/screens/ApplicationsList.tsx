@@ -24,6 +24,7 @@ import { currentProjectId } from "@/features/projects/scope";
 import { listProjects } from "@/features/projects/store";
 import type { AdaptedCvRecord, Application, ApplicationStatus, UrlActivation } from "@/types/application";
 import { AiErrorMessage } from "@/components/AiErrorMessage";
+import { ApplicationMailThread } from "./ApplicationMailThread";
 
 const STATUS_OPTIONS: ApplicationStatus[] = ["draft", "applied", "interview", "rejected", "offer"];
 const EMPTY_STATS: SubmissionStats = { total: 0, lastWindow: 0, avgPerDay: 0, byDay: [], series: [] };
@@ -351,6 +352,7 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
                   )}
                 </div>
               )}
+              {row.application && <ApplicationMailThread mails={row.application.correspondence} />}
               <div className={cn("flex items-center gap-2", row.application ? "justify-between" : "justify-end")}>
                 {row.application && (
                   <Select

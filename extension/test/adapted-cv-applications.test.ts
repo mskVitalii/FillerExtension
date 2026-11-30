@@ -121,3 +121,22 @@ describe("adapted CV in applications", () => {
     expect(await file.text()).toContain("Build the payments API.");
   });
 });
+
+describe("the agent's email correspondence on a record", () => {
+  it("survives every write the extension makes to the record", async () => {
+    await repo.markJobApplied(job, undefined);
+    const [saved] = await repo.getAllApplications();
+    const correspondence: Application["correspondence"] = [
+      { id: "m1", direction: "in", at: "2026-10-02T10:00:00Z", from: "Acme <jobs@acme.example>", subject: "Your application", text: "Unfortunately…", tag: "rejection" },
+    ];
+    // What the FillerAgent app writes: the record as it was, plus the field.
+    store.set(`applications/${saved.id}.json`, { ...saved, correspondence });
+    await repo.saveCoverLetterDraft(job, "Dear Acme…");
+    await repo.saveAdaptedCv(job, pdf(), source);
+    await repo.setApplicationStatus(saved.id, "rejected");
+    await repo.markJobApplied(job, undefined);
+    const [app] = await repo.getAllApplications();
+    expect(app.correspondence).toEqual(correspondence);
+    expect(app.coverLetter).toBe("Dear Acme…");
+  });
+});
