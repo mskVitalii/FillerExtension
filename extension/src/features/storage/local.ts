@@ -12,7 +12,16 @@ import type {
 } from "@/types/profile";
 import type { UrlActivation } from "@/types/application";
 import type { CvTemplateLibrary } from "@/types/cv-template";
-import type { Job } from "@/types/job";
+import type { Job, JobBrief } from "@/types/job";
+import type { JobAnalysis } from "@/features/openai/job-analysis";
+
+export interface JobAnalysisCacheEntry {
+  /** Fingerprint of the posting's position, company and description the entry was made for. */
+  fp: string;
+  brief?: JobBrief;
+  analysis?: JobAnalysis;
+  at: string;
+}
 import type { ModelCatalog } from "@/features/openai/model-catalog";
 import { mergeBackfilledActivations } from "@/features/applications/stats";
 import { todayISO } from "@/lib/date-format";
@@ -63,6 +72,12 @@ export interface LocalStorageSchema {
    * covers everything that outlives a tab.
    */
   jobExtractionCache: Record<string, Job>;
+  /**
+   * What the AI already said about a posting (`job-extraction/analysis-cache.ts`): its brief and its
+   * cover-letter analysis, keyed by URL and kept only while the posting's text is the same — so
+   * opening it again or re-generating a letter doesn't pay for the same analysis twice.
+   */
+  jobAnalysisCache: Record<string, JobAnalysisCacheEntry>;
   /** spec_7 item 17 — job-search result URLs the user has clicked into, so a repeat search can highlight them; not a timestamped log, just membership. */
   jobSearchVisitedLinks: string[];
   /** AI-suggested search query/tags, keyed by a hash of the CV/legend/profile they were derived from (`job-search/suggestion-cache.ts`). */

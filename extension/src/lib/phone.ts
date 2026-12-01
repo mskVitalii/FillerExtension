@@ -23,6 +23,12 @@ export interface ResolvedPhone {
   nationalDigits: string;
   /** `1701234567` — national significant number, no trunk `0`, no country code. */
   significant: string;
+  /** `170 1234567` — the national significant number, grouped (what goes beside a separate `+49` box). */
+  significantGrouped: string;
+  /** `49 170 1234567` — international form without the `+` ("enter the number without +"). */
+  internationalNoPlus: string;
+  /** `491701234567` — country code and number, digits only (a field that takes digits only). */
+  internationalDigits: string;
   /** `49` — country calling code without the `+`. */
   callingCode: string;
   /** `DE` — ISO 3166-1 alpha-2, when the parser could determine it. */
@@ -54,13 +60,20 @@ export function resolvePhone(raw: string, regionHint?: string): ResolvedPhone | 
   if (!parsed) return null;
 
   const national = parsed.formatNational();
+  const international = parsed.formatInternational();
+  const callingCode = String(parsed.countryCallingCode);
+  const significant = String(parsed.nationalNumber);
+  const significantGrouped = international.startsWith(`+${callingCode} `) ? international.slice(callingCode.length + 2) : significant;
   return {
     e164: parsed.number,
-    international: parsed.formatInternational(),
+    international,
     national,
     nationalDigits: national.replace(/\D/g, ""),
-    significant: String(parsed.nationalNumber),
-    callingCode: String(parsed.countryCallingCode),
+    significant,
+    significantGrouped,
+    internationalNoPlus: international.replace(/^\+/, ""),
+    internationalDigits: `${callingCode}${significant}`,
+    callingCode,
     iso2: parsed.country ?? null,
   };
 }
@@ -68,4 +81,25 @@ export function resolvePhone(raw: string, regionHint?: string): ResolvedPhone | 
 /** Canonical E.164 form for storage, or the trimmed input unchanged if it can't be parsed. */
 export function canonicalPhone(raw: string, regionHint?: string): string {
   return parsePhone(raw, regionHint)?.number ?? raw.trim();
+}
+
+/** One way of writing the number, as the profile's Data section lists them. */
+export interface PhoneVariant {
+  /** Which shape this is — `international`, `noPlus`, `national`, `local` (beside a separate code box). */
+  kind: "international" | "noPlus" | "national" | "local";
+  value: string;
+}
+
+/**
+ * The four shapes a form asks a phone number in: `+49 174 5624691`, `49 174 5624691` (without the
+ * plus), `0174 5624691` (national, with the trunk 0) and `174 5624691` next to a separate `+49`
+ * box (never with the 0 there). Autofill picks one per field (`field-format.ts`).
+ */
+export function phoneVariants(phone: ResolvedPhone): PhoneVariant[] {
+  return [
+    { kind: "international", value: phone.international },
+    { kind: "noPlus", value: phone.internationalNoPlus },
+    { kind: "national", value: phone.national },
+    { kind: "local", value: phone.significantGrouped },
+  ];
 }

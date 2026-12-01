@@ -1,5 +1,6 @@
 import type { Job } from "@/types/job";
 import { analyzeJob } from "@/features/openai/job-analysis";
+import { getCachedAnalysis, saveAnalysis } from "@/features/job-extraction/analysis-cache";
 import { generateCoverLetter } from "@/features/openai/cover-letter";
 import { polishCoverLetter } from "@/features/openai/polish-cover-letter";
 import { getApplicantContext } from "@/features/profile/context";
@@ -28,7 +29,12 @@ export async function runCoverLetterPipeline(
 ): Promise<CoverLetterPipelineResult> {
   const context = await getApplicantContext();
 
-  const analysis = await analyzeJob(job);
+  // The same posting analysed before (a letter written again, a run that goes again): reused.
+  let analysis = await getCachedAnalysis(job);
+  if (!analysis) {
+    analysis = await analyzeJob(job);
+    void saveAnalysis(job, analysis);
+  }
 
   const draft = await generateCoverLetter(
     {

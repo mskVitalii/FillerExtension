@@ -24,6 +24,7 @@ import {
 } from "./ai-assist";
 import { fieldKind } from "@/features/fill-stats/dom";
 import { fillLocationField } from "./location";
+import { addressParts, formatLocation, locationShapeFor } from "@/lib/address";
 import { activeAtsAdapter, isAtsIgnored, withAtsCache } from "./ats";
 import type { AtsAdapter } from "./ats/types";
 import type { FillFieldStat } from "@/features/fill-stats/stats";
@@ -68,6 +69,9 @@ function profileValue(profile: Profile, field: ProfileFieldKey): string {
   // for one the profile leaves empty gets the other's matching option ("Ms" → "Female").
   if (field === "gender") return profile.gender || profile.salutation || "";
   if (field === "salutation") return profile.salutation || profile.gender || "";
+  // A city, postal code or country typed only into the Address line still fills its own field.
+  if (field === "city" || field === "postalCode" || field === "country") return addressParts(profile)[field];
+  if (field === "address") return addressParts(profile).street || profile.address;
   return profile[field] ?? "";
 }
 
@@ -93,7 +97,33 @@ async function fillSemanticField(el: HTMLElement, field: ProfileFieldKey, value:
 
   // A location typeahead takes only a geocoder result, chosen by city *and* country (location.ts);
   // an ATS with its own non-ARIA dropdown (Lever) fills it its own way (`AtsAdapter.fillField`).
-  if (field === "city") return fillLocationField(el, value, profile.country);
+  if (field === "city") {
+    const parts = addressParts(profile);
+    if (isComboboxLike(el)) return fillLocationField(el, value, parts.country);
+    const shape = locationShapeFor("city", fieldQuestionText(el), el.getAttribute("placeholder") ?? "", {
+      formHasPostalField: formHasField(el, ["postalCode"]),
+      formHasCountryField: formHasField(el, ["country"]),
+    });
+    return writeText(el, formatLocation(parts, shape) || value);
+  }
+
+  // "PLZ / Ort" detected by its PLZ: both, unless the form has its own city box.
+  if (field === "postalCode" && !(el instanceof HTMLSelectElement) && !isComboboxLike(el)) {
+    const shape = locationShapeFor("city", fieldQuestionText(el), el.getAttribute("placeholder") ?? "", {
+      formHasPostalField: formHasField(el, ["city"]),
+      formHasCountryField: true,
+    });
+    if (shape === "postalCity") return writeText(el, formatLocation(addressParts(profile), shape) || value);
+  }
+
+  // "Straße und Hausnummer" gets the street; a lone "Address"/"Anschrift" with no city field on the
+  // form gets the whole address.
+  if (field === "address" && !(el instanceof HTMLSelectElement) && !isComboboxLike(el)) {
+    const shape = locationShapeFor("address", fieldQuestionText(el), el.getAttribute("placeholder") ?? "", {
+      formHasCityField: formHasField(el, ["city", "postalCode"]),
+    });
+    return writeText(el, formatLocation(addressParts(profile), shape) || value);
+  }
 
   if (field === "country" && el instanceof HTMLSelectElement) {
     for (const candidate of countryCandidates(value)) {
@@ -114,6 +144,12 @@ async function fillSemanticField(el: HTMLElement, field: ProfileFieldKey, value:
 
   // A react-select dropdown (Greenhouse's "My pronouns are", "Country", …) takes a value only by
   // clicking one of its options; typing would leave the search text there and nothing chosen.
+  // Any country picker that is a combobox (SuccessFactors' picklist, a plain ARIA autocomplete) goes by
+  // the country's names in every language — "Deutschland" on a German form — never typed raw.
+  if (field === "country" && el instanceof HTMLInputElement && isComboboxLike(el) && !isReactSelectLike(el)) {
+    if (await fillComboboxAnswer(el, value)) return true;
+  }
+
   if (isComboboxLike(el) && isReactSelectLike(el)) {
     const candidates = field === "country" ? countryCandidates(value) : [value];
     for (const candidate of candidates) {
@@ -123,6 +159,16 @@ async function fillSemanticField(el: HTMLElement, field: ProfileFieldKey, value:
   }
 
   return writeText(el, value);
+}
+
+/** Whether the same form also has a field detected as one of `fields` (the address split into parts). */
+function formHasField(el: HTMLElement, fields: ProfileFieldKey[]): boolean {
+  const root = el.closest("form") ?? el.ownerDocument.body;
+  return Array.from(root.querySelectorAll<HTMLElement>("input, select, [role='combobox']")).some((other) => {
+    if (other === el || !isFillable(other)) return false;
+    const found = detectSemanticField(other);
+    return found !== null && fields.includes(found);
+  });
 }
 
 /**

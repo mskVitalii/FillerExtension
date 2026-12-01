@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pickDialCodeOption, resolvePhoneFill } from "@/features/autofill/field-format";
-import { resolvePhone } from "@/lib/phone";
+import { phoneVariants, resolvePhone } from "@/lib/phone";
 
 /**
  * Direct regression test for the "1745624691 typed raw into every phone
@@ -31,12 +31,51 @@ describe("resolvePhoneFill", () => {
     expect(fill!.value).toBe("+49 174 5624691");
   });
 
-  it("a lone field never falls back to the bare leading-0 national form", () => {
+  it("a lone field whose sample starts with 0 gets the national form with the trunk 0", () => {
     const input = el(`<input aria-label="Telefon" placeholder="0170 1234567" />`);
     document.body.append(input);
-    const fill = resolvePhoneFill(input, RAW_PHONE, COUNTRY);
-    expect(fill!.value).not.toBe("01745624691");
-    expect(fill!.value.replace(/\s/g, "")).toMatch(/^\+49/);
+    expect(resolvePhoneFill(input, RAW_PHONE, COUNTRY)!.value).toBe("0174 5624691");
+  });
+
+  it("a sample without the plus (\"49 170 1234567\") gets the number without the plus", () => {
+    const input = el(`<input aria-label="Mobile" placeholder="49 170 1234567" />`);
+    document.body.append(input);
+    expect(resolvePhoneFill(input, RAW_PHONE, COUNTRY)!.value).toBe("49 174 5624691");
+  });
+
+  it("label words decide when there is no sample: 'ohne +' and 'ohne Ländervorwahl'", () => {
+    const noPlus = el(`<label>Telefonnummer (ohne +) <input /></label>`);
+    const national = el(`<label>Mobilnummer ohne Ländervorwahl <input /></label>`);
+    const withCode = el(`<label>Phone number including country code <input /></label>`);
+    document.body.append(noPlus, national, withCode);
+    expect(resolvePhoneFill(noPlus.querySelector("input")!, RAW_PHONE, COUNTRY)!.value).toBe("49 174 5624691");
+    expect(resolvePhoneFill(national.querySelector("input")!, RAW_PHONE, COUNTRY)!.value).toBe("0174 5624691");
+    expect(resolvePhoneFill(withCode.querySelector("input")!, RAW_PHONE, COUNTRY)!.value).toBe("+49 174 5624691");
+  });
+
+  it("a pattern or maxlength the full number fails picks a shape the field accepts", () => {
+    const leadingZero = el(`<input aria-label="Phone" pattern="0[0-9 ]+" />`);
+    const short = el(`<input aria-label="Phone" maxlength="11" />`);
+    const noPlus = el(`<input aria-label="Phone" pattern="[0-9 ]+" />`);
+    document.body.append(leadingZero, short, noPlus);
+    expect(resolvePhoneFill(leadingZero, RAW_PHONE, COUNTRY)!.value).toBe("01745624691");
+    expect(resolvePhoneFill(short, RAW_PHONE, COUNTRY)!.value).toBe("01745624691");
+    expect(resolvePhoneFill(noPlus, RAW_PHONE, COUNTRY)!.value).toBe("491745624691");
+  });
+
+  it("a placeholder that's only filler digits keeps the full number", () => {
+    const input = el(`<input aria-label="Phone" placeholder="123 456 789" />`);
+    document.body.append(input);
+    expect(resolvePhoneFill(input, RAW_PHONE, COUNTRY)!.value).toBe("+491745624691");
+  });
+
+  it("phoneVariants lists every shape of the number", () => {
+    expect(phoneVariants(resolvePhone(RAW_PHONE, COUNTRY)!).map((v) => v.value)).toEqual([
+      "+49 174 5624691",
+      "49 174 5624691",
+      "0174 5624691",
+      "174 5624691",
+    ]);
   });
 
   it("a numeric-only field (can't type '+') still carries the country code, digits only", () => {

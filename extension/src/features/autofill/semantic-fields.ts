@@ -44,7 +44,7 @@ export const FIELD_PATTERNS: Record<ProfileFieldKey, RegExp[]> = {
   // street address into an email field). `e[-_\s]?mail` covers "email",
   // "e-mail" and the underscore-joined "e_mail" a `name`/`id` attribute
   // uses.
-  address: [/(?<!e[-_\s]?mail[\s_-]*)address(?!.*e[-_\s]?mail)/i, /street/i, /(?<!e[-_\s]?mail[\s_-]*)adresse/i, /strasse|straße/i],
+  address: [/(?<!e[-_\s]?mail[\s_-]*)address(?!.*e[-_\s]?mail)/i, /street/i, /(?<!e[-_\s]?mail[\s_-]*)adresse/i, /strasse|straße/i, /(?<!e[-_\s]?mail[\s_-]*)anschrift/i],
   // `(?<!w)ort\b` (not `\bort\b`) deliberately still matches compounds like
   // "Wohnort"/"Geburtsort" (residence/birthplace) that legitimately mean
   // "place" — but the negative lookbehind excludes anything ending in

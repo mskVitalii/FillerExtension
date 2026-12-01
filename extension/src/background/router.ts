@@ -21,6 +21,7 @@ import { decomposeBlock } from "@/features/openai/decompose-block";
 import { decidePageContent } from "@/features/openai/decide-page-content";
 import { decideFields } from "@/features/openai/decide-fields";
 import { analyzeJobBrief } from "@/features/openai/analyze-job-brief";
+import { getCachedBrief, saveBrief } from "@/features/job-extraction/analysis-cache";
 import { chooseCvWithAi } from "@/features/openai/choose-cv";
 import { suggestCvValues } from "@/features/openai/suggest-cv-values";
 import { ensureContentScript, findBlockedFrameOrigins } from "./inject-content-script";
@@ -164,7 +165,11 @@ async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | 
         const cached = await getCachedJob(tab.url);
         // An entry missing the company was cached from a partial result (an older extractor, or
         // an AI completion that found none); re-extract rather than show it forever.
-        if (cached?.position && cached.company) return { type: "JOB_DATA", job: cached, sufficient: true };
+        if (cached?.position && cached.company) {
+          // The brief read for it before comes along, so the panel doesn't ask the AI for it again.
+          const brief = await getCachedBrief(cached);
+          return { type: "JOB_DATA", job: cached, sufficient: true, ...(brief ? { brief } : {}) };
+        }
       }
 
       const frameIds = await ensureContentScript(message.tabId);
@@ -177,7 +182,8 @@ async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | 
       const sufficient = jobResponses.find((r) => r.sufficient);
       if (sufficient) {
         if (tab?.url) void setCachedJob(tab.url, sufficient.job);
-        return sufficient;
+        const brief = await getCachedBrief(sufficient.job);
+        return brief ? { ...sufficient, brief } : sufficient;
       }
 
       // No single frame had enough signal on its own — a job's description
@@ -203,12 +209,14 @@ async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | 
 
     case "COMPLETE_JOB": {
       const { job, brief } = await completeJobWithAiAndBrief(message.job, message.text);
+      void saveBrief(job, brief);
       return { type: "JOB_DATA", job, sufficient: true, brief };
     }
 
     case "EXTRACT_JOB_FROM_TEXT": {
       const tab = await chrome.tabs.get(message.tabId).catch(() => undefined);
       const { job, brief } = await extractJobWithAiAndBrief(message.text, tab?.url ?? "");
+      void saveBrief(job, brief);
       return { type: "JOB_DATA", job, sufficient: true, brief };
     }
 
@@ -500,7 +508,8 @@ async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | 
     }
 
     case "DETECT_JOB_BRIEF": {
-      const brief = await analyzeJobBrief(message.job);
+      const brief = (await getCachedBrief(message.job)) ?? (await analyzeJobBrief(message.job));
+      void saveBrief(message.job, brief);
       return { type: "JOB_BRIEF_DATA", language: brief.language, keywords: brief.keywords, contact: brief.contact };
     }
 

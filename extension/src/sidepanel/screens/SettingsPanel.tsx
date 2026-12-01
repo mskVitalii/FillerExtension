@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { AiFallbackSettings } from "@/components/AiFallbackSettings";
 import { CvLibraryItem } from "@/components/CvLibraryItem";
+import { PhoneVariants } from "@/components/PhoneVariants";
 import { DEFAULT_GENERATION_RULES } from "@/features/openai/default-generation-rules";
 import { RulesEditor } from "@/components/RulesEditor";
 import { FaqAnswerBubble, FaqChatDivider, FaqQuestionBubble } from "@/components/FaqChat";
@@ -908,6 +909,7 @@ export function SettingsPanel({
               {FIELD_HINTS[field] && (
                 <p className="text-[11px] text-muted-foreground">{FIELD_HINTS[field]}</p>
               )}
+              {field === "phone" && <PhoneVariants phone={profile.phone} country={profile.country} />}
             </div>
           ))}
           <Button size="sm" onClick={handleSaveProfile}>

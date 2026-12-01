@@ -2,7 +2,7 @@ import { resolvePhone, type ResolvedPhone } from "@/lib/phone";
 import { salaryNumericValue, matchSalaryBracket } from "@/lib/salary";
 import { dateInputKindForType, type DateInputKind } from "@/lib/date-format";
 import { fillElement } from "./native-setter";
-import { collapse } from "./field-signal";
+import { collapse, fieldQuestionText } from "./field-signal";
 import { isComboboxLike, fillComboboxByPicking } from "./combobox";
 
 /**
@@ -307,18 +307,130 @@ export interface PhoneFill {
   phone: ResolvedPhone;
 }
 
+/** The shapes a lone phone field can take, in the order they're tried when nothing says otherwise. */
+export type PhoneShape = "international" | "e164" | "noPlus" | "noPlusDigits" | "national" | "nationalDigits" | "doubleZero";
+
+function renderShape(phone: ResolvedPhone, shape: PhoneShape): string {
+  switch (shape) {
+    case "international":
+      return phone.international;
+    case "e164":
+      return phone.e164;
+    case "noPlus":
+      return phone.internationalNoPlus;
+    case "noPlusDigits":
+      return phone.internationalDigits;
+    case "national":
+      return phone.national;
+    case "nationalDigits":
+      return phone.nationalDigits;
+    case "doubleZero":
+      return `00${phone.internationalNoPlus}`;
+  }
+}
+
+/** Text around the field that can say which shape it wants: label, placeholder, help text, title. */
+function phoneHintText(el: HTMLElement): string {
+  const describedBy = (el.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => el.ownerDocument.getElementById(id)?.textContent ?? "")
+    .join(" ");
+  let label = "";
+  try {
+    label = fieldQuestionText(el);
+  } catch {
+    /* detached node — the attributes below still count */
+  }
+  return collapse([label, el.getAttribute("aria-label"), el.getAttribute("title"), describedBy].filter(Boolean).join(" "));
+}
+
+/** A sample number in the placeholder (or label): "+49 170 1234567", "0170 1234567", "49 170…", "0049…". */
+const SAMPLE_NUMBER_RE = /(?:^|[^\d+])(\+\s?\d[\d\s()/.-]{5,}\d|\d[\d\s()/.-]{5,}\d)/;
+
+function shapeOfSample(sample: string, phone: ResolvedPhone): PhoneShape | null {
+  const spaced = /[\s()/.-]/.test(sample.trim());
+  const digits = sample.replace(/\D/g, "");
+  if (sample.trim().startsWith("+")) return spaced ? "international" : "e164";
+  if (digits.startsWith("00")) return "doubleZero";
+  if (digits.startsWith("0")) return spaced ? "national" : "nationalDigits";
+  // "49 170 1234567" — the country code without the plus. Any other bare sample ("170 1234567",
+  // "123456789") is a placeholder's filler, not a format: the full number stays the default.
+  if (digits.startsWith(phone.callingCode) && digits.length >= 9) return spaced ? "noPlus" : "noPlusDigits";
+  return null;
+}
+
+/** What the label/help text says in words: "without +", "ohne Ländervorwahl", "with country code". */
+function shapeOfWords(text: string): PhoneShape | null {
+  if (/(?:without|no|ohne|sans|sin|senza|bez)\s+(?:the\s+|das\s+|le\s+)?(?:\+|plus|pluszeichen|leading\s+\+)|\+\s*(?:weglassen|not\s+allowed|nicht\s+erlaubt)/i.test(text)) return "noPlus";
+  if (/(?:without|no|ohne|sans|sin|senza)\s+(?:the\s+)?(?:international\s+|country\s+|l[aä]nder-?|landes)(?:code|vorwahl|prefix|dial)|national(?:e|es)?\s+(?:format|form|schreibweise|number|nummer)|inl[aä]ndisch/i.test(text)) return "national";
+  if (/(?:with|incl(?:\.|uding)?|inkl(?:\.|usive)?|mit|avec|con)\s+(?:the\s+)?(?:international\s+|country\s+|l[aä]nder-?|landes)?(?:code|vorwahl|prefix)|international(?:e|es)?\s+(?:format|form|schreibweise)/i.test(text)) return "international";
+  return null;
+}
+
+/** The `pattern` attribute as a whole-value regex, or null when there's none (or it doesn't compile). */
+function patternRegex(el: HTMLElement): RegExp | null {
+  const pattern = el.getAttribute("pattern");
+  if (!pattern) return null;
+  for (const flags of ["v", "u", ""]) {
+    try {
+      return new RegExp(`^(?:${pattern})$`, flags);
+    } catch {
+      /* try the next flag set */
+    }
+  }
+  return null;
+}
+
+/**
+ * The shapes to try for a phone field with no separate dial-code box, best first. What the field
+ * itself says wins — a sample number in its placeholder, its label's words ("ohne +", "without
+ * country code") — then the full international number, which every form accepts unless told
+ * otherwise. `pattern`/`maxlength` then rule out the shapes the field would reject.
+ */
+export function phoneShapesFor(el: HTMLElement, phone: ResolvedPhone): PhoneShape[] {
+  const preferred: PhoneShape[] = [];
+  const placeholder = el.getAttribute("placeholder") ?? "";
+  const words = phoneHintText(el);
+  const byWords = shapeOfWords(`${words} ${placeholder}`);
+  if (byWords) preferred.push(byWords);
+  const sample = placeholder.match(SAMPLE_NUMBER_RE)?.[1] ?? words.match(SAMPLE_NUMBER_RE)?.[1];
+  const bySample = sample ? shapeOfSample(sample, phone) : null;
+  if (bySample) {
+    // "without +" plus a spaced sample "49 170 …" — the sample decides the spacing.
+    if (byWords && byWords !== bySample && bySample.startsWith(byWords)) preferred.unshift(bySample);
+    else preferred.push(bySample);
+  }
+
+  const order: PhoneShape[] = [...preferred, "e164", "international", "noPlus", "noPlusDigits", "national", "nationalDigits"];
+  let shapes = [...new Set(order)];
+
+  if (wantsNumericValue(el)) {
+    // Can't type a "+" or spaces — digits only; with the country code unless the field says otherwise.
+    const digitsOnly = (s: PhoneShape): PhoneShape => (s === "national" ? "nationalDigits" : s === "noPlus" || s === "international" || s === "e164" ? "noPlusDigits" : s);
+    shapes = [...new Set(shapes.map(digitsOnly))].filter((s) => s === "noPlusDigits" || s === "nationalDigits" || s === "doubleZero");
+  }
+
+  const regex = patternRegex(el);
+  const maxLength = el instanceof HTMLInputElement && el.maxLength > 0 ? el.maxLength : null;
+  const fits = (s: PhoneShape) => {
+    const value = renderShape(phone, s);
+    return (!regex || regex.test(value)) && (!maxLength || value.length <= maxLength);
+  };
+  const fitting = shapes.filter(fits);
+  return fitting.length > 0 ? fitting : shapes;
+}
+
 /**
  * Chooses which rendering of the number to type into `el`, and whether a
  * separate dial-code field should be filled alongside it. Returns null when
  * the stored phone couldn't be parsed (caller falls back to the raw value).
  *
- * Deliberately a two-way choice, not three: whether the country code is
- * *separate or not* is the one thing the page actually tells us for sure (a
- * sibling dial-code field, or none). Guessing a bare "leading 0" national
- * form from placeholder text for a lone field used to misfire on unrelated
- * demo/example fields — a single field always gets the full number with its
- * country code; a country code only ever gets dropped when a dedicated
- * dial-code field is taking it instead.
+ * With a dial-code box beside it, the field gets the number without the code
+ * and without the trunk 0 (`174 5624691`). Alone, it gets the shape the field
+ * asks for — `+49 174 5624691`, `49 174 5624691`, `0174 5624691` — read from
+ * its placeholder sample, its label's words and its `pattern`/`maxlength`
+ * (`phoneShapesFor`), and the full international number when nothing says.
  */
 export function resolvePhoneFill(el: HTMLElement, raw: string, regionHint?: string): PhoneFill | null {
   const phone = resolvePhone(raw, regionHint);
@@ -331,13 +443,6 @@ export function resolvePhoneFill(el: HTMLElement, raw: string, regionHint?: stri
     return { value: phone.significant, dialCodeField, phone };
   }
 
-  if (wantsNumericValue(el)) {
-    // Can't type a "+" — digits only, but still with the country code
-    // (e.g. "491701234567"), since there's no separate field taking it.
-    return { value: `${phone.callingCode}${phone.significant}`, dialCodeField: null, phone };
-  }
-
-  const placeholder = el.getAttribute("placeholder") ?? "";
-  const value = /\s/.test(placeholder) ? phone.international : phone.e164;
-  return { value, dialCodeField: null, phone };
+  const [shape] = phoneShapesFor(el, phone);
+  return { value: renderShape(phone, shape), dialCodeField: null, phone };
 }
