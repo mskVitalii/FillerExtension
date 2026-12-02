@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   applyViaAgent: vi.fn(),
   getAgentSettings: vi.fn(),
   hasAgentPermission: vi.fn(),
-  syncWithAgent: vi.fn(),
+  prepareAgentForJob: vi.fn(),
   addCollectedLinkedInJobs: vi.fn(),
 }));
 
@@ -13,7 +13,7 @@ vi.mock("@/features/agent-bridge/client", () => ({
   getAgentSettings: mocks.getAgentSettings,
   hasAgentPermission: mocks.hasAgentPermission,
 }));
-vi.mock("@/features/agent-bridge/sync", () => ({ syncWithAgent: mocks.syncWithAgent }));
+vi.mock("@/features/agent-bridge/sync", () => ({ prepareAgentForJob: mocks.prepareAgentForJob }));
 vi.mock("@/features/linkedin-collector/store", async (original) => ({
   ...(await original<typeof import("@/features/linkedin-collector/store")>()),
   addCollectedLinkedInJobs: mocks.addCollectedLinkedInJobs,
@@ -29,7 +29,7 @@ describe("Apply via Filler AI (background)", () => {
     Object.values(mocks).forEach((mock) => mock.mockReset());
     mocks.getAgentSettings.mockResolvedValue({ port: 1, token: "t" });
     mocks.hasAgentPermission.mockResolvedValue(true);
-    mocks.syncWithAgent.mockResolvedValue(undefined);
+    mocks.prepareAgentForJob.mockResolvedValue(undefined);
     mocks.addCollectedLinkedInJobs.mockResolvedValue({ added: 1, total: 1, ids: [job.id] });
     mocks.applyViaAgent.mockResolvedValue({ status: "queued" });
   });
@@ -38,10 +38,20 @@ describe("Apply via Filler AI (background)", () => {
     const result = await handOffLinkedInJobToAgent({ job, applyUrl, description: "We build robots." });
     expect(result).toEqual({ ok: true, message: "Queued in the agent (queued) — applying on jobs.ashbyhq.com." });
     expect(mocks.addCollectedLinkedInJobs).toHaveBeenCalledWith([job]);
-    expect(mocks.syncWithAgent).toHaveBeenCalled();
+    expect(mocks.prepareAgentForJob).toHaveBeenCalled();
     const [, url, posting] = mocks.applyViaAgent.mock.calls[0];
     expect(url).toBe("https://jobs.ashbyhq.com/acme-robotics/1?Inbound=LinkedIn");
     expect(posting).toMatchObject({ position: "Senior Go Engineer", company: "Acme Robotics", url, description: "We build robots." });
+  });
+
+  it("a failing data sync never throws out of the pre-hand-off step (Drive is the agent's own channel)", async () => {
+    vi.resetModules();
+    vi.doUnmock("@/features/agent-bridge/sync");
+    const sync = await import("@/features/agent-bridge/sync");
+    // The real sync, against an agent whose old sync endpoint is gone: it fails, the hand-off doesn't.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    await expect(sync.prepareAgentForJob({ port: 1, token: "t" })).resolves.toBeUndefined();
+    vi.unstubAllGlobals();
   });
 
   it("refuses a LinkedIn or non-web apply link before saving anything", async () => {

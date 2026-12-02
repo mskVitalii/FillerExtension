@@ -1,6 +1,6 @@
 import { EMPTY_JOB, type Job } from "@/types/job";
 import { applyViaAgent, getAgentSettings, hasAgentPermission } from "@/features/agent-bridge/client";
-import { syncWithAgent } from "@/features/agent-bridge/sync";
+import { prepareAgentForJob } from "@/features/agent-bridge/sync";
 import { addCollectedLinkedInJobs, sanitizeIncoming } from "./store";
 import { cleanEmployerUrl } from "./apply-link";
 
@@ -10,9 +10,6 @@ import { cleanEmployerUrl } from "./apply-link";
  * the `url` behind LinkedIn's redirect, re-validated here. The agent opens that page directly and
  * never LinkedIn (`applyViaAgent` refuses any LinkedIn URL besides).
  */
-
-/** The agent applies with the user's data as it is now; a slow sync must not hold the click for long. */
-const SYNC_WAIT_MS = 30_000;
 
 export interface AgentHandoffResult {
   ok: boolean;
@@ -30,7 +27,7 @@ export async function handOffLinkedInJobToAgent(raw: { job: unknown; applyUrl: u
   if (!settings || !(await hasAgentPermission())) {
     return { ok: false, message: "Saved to Filler. Connect the local agent first (Filler panel → \"Connect local AI agent\")." };
   }
-  await Promise.race([syncWithAgent(settings).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, SYNC_WAIT_MS))]);
+  await prepareAgentForJob(settings);
   const posting: Job = {
     ...EMPTY_JOB,
     position: job.title,

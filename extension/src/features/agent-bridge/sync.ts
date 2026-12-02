@@ -63,6 +63,8 @@ export interface AgentSyncResult {
   outcome: "uploaded" | "unchanged" | "skipped";
   message?: string;
   syncedAt: number | null;
+  /** The agent syncs with Google Drive itself: there is no direct sync to show or run. */
+  drive?: boolean;
 }
 
 async function sha256(text: string): Promise<string> {
@@ -186,6 +188,19 @@ async function pullAgentDrive(settings: AgentBridgeSettings): Promise<void> {
   });
 }
 
+/** How long handing a job over may wait for the agent to catch up with the user's data. */
+const PREPARE_WAIT_MS = 15_000;
+
+/**
+ * Right before a job goes to the agent: best effort, bounded, never throws. The job goes either
+ * way — the agent reads the user's data from Google Drive itself (it pulls it here, or at its next
+ * periodic sync), so a failed or slow direct sync (the old extension → agent upload, only still
+ * used by an agent that isn't signed in to Google) must never stop a posting from being queued.
+ */
+export async function prepareAgentForJob(settings: AgentBridgeSettings): Promise<void> {
+  await Promise.race([syncWithAgent(settings, { force: true }).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, PREPARE_WAIT_MS))]);
+}
+
 let inFlight: Promise<AgentSyncResult> | null = null;
 
 /**
@@ -209,7 +224,7 @@ async function runSync(settings: AgentBridgeSettings, force: boolean): Promise<A
   if (agent.drive) {
     // Right before handing it a job: have it pull Drive now rather than at its next periodic sync.
     if (force) await pullAgentDrive(settings).catch(() => undefined);
-    return { outcome: "unchanged", message: "The agent syncs through Google Drive.", syncedAt: state?.syncedAt ?? Date.now() };
+    return { outcome: "unchanged", message: "The agent syncs through Google Drive.", syncedAt: state?.syncedAt ?? Date.now(), drive: true };
   }
   // Drive is the source of truth; without it the local caches may be empty or stale, and an
   // empty export would wipe the agent's copy.

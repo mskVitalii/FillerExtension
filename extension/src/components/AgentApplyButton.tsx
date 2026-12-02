@@ -21,7 +21,7 @@ import {
   type AgentCheck,
   type AgentHealth,
 } from "@/features/agent-bridge/client";
-import { SYNCED_CACHE_KEYS, lastAgentSync, syncWithAgent } from "@/features/agent-bridge/sync";
+import { SYNCED_CACHE_KEYS, lastAgentSync, prepareAgentForJob, syncWithAgent } from "@/features/agent-bridge/sync";
 import { connectAgentLive } from "@/features/agent-bridge/live";
 import { sendMessage, type MessageOf } from "@/types/messages";
 
@@ -46,9 +46,9 @@ function timeLabel(at: number): string {
  * Experimental: hands the current posting to the local Filler agent, which
  * applies on its own Chrome (test mode unless enabled in the agent's config).
  * Enabled only while the agent answers and says the posting meets its
- * criteria. While paired it keeps the agent's copy of the user's data current
- * (`agent-bridge/sync.ts`): on panel open, after local changes, and always
- * right before handing over a posting.
+ * criteria. An agent signed in to Google reads the user's data from Drive; for
+ * one that isn't, it keeps the agent's copy current (`agent-bridge/sync.ts`) on
+ * panel open and after local changes. Handing over a posting never waits on that.
  */
 export function AgentApplyButton({ job, url: tabUrl, tabId }: { job: Job; url: string; tabId?: number }) {
   const t = useT();
@@ -78,6 +78,8 @@ export function AgentApplyButton({ job, url: tabUrl, tabId }: { job: Job; url: s
   const [syncing, setSyncing] = useState(false);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  // The agent syncs with Google Drive itself: no direct sync to show ("data synced", "sync now").
+  const [viaDrive, setViaDrive] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [live, setLive] = useState(false);
 
@@ -93,6 +95,7 @@ export function AgentApplyButton({ job, url: tabUrl, tabId }: { job: Job; url: s
       try {
         const result = await syncWithAgent(settings, { force });
         setSyncedAt(result.syncedAt);
+        setViaDrive(result.drive === true);
         setSyncError(result.outcome === "skipped" ? (result.message ?? null) : null);
         return true;
       } catch (err) {
@@ -218,8 +221,9 @@ export function AgentApplyButton({ job, url: tabUrl, tabId }: { job: Job; url: s
     setSending(true);
     setMessage(null);
     try {
-      // Sync first, then use: the agent must apply with the data as it is now.
-      if (!(await sync(true))) return;
+      // The agent catches up with the user's data first (best effort, bounded): a failed or
+      // missing direct sync never stops the posting from being queued.
+      await prepareAgentForJob(settings);
       const created = await applyViaAgent(settings, url, targetJob);
       setMessage(t("agent.queued", { status: created.status }));
       await refresh();
@@ -277,6 +281,7 @@ export function AgentApplyButton({ job, url: tabUrl, tabId }: { job: Job; url: s
           </a>
         )}
         {online &&
+          !viaDrive &&
           (syncing ? (
             <span>{t("agent.syncing")}</span>
           ) : (

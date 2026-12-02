@@ -20,7 +20,7 @@ import {
 } from "@/features/linkedin-collector/registration";
 import { isJobBoardUrl } from "@/features/linkedin-collector/employer-posting";
 import { applyViaAgent, getAgentSettings } from "@/features/agent-bridge/client";
-import { syncWithAgent } from "@/features/agent-bridge/sync";
+import { prepareAgentForJob } from "@/features/agent-bridge/sync";
 import { SourceChips } from "@/components/SourceChips";
 
 /** Newest first; the rest behind "Show all" so a long list doesn't push the search off screen. */
@@ -101,8 +101,8 @@ export function LinkedInCollected() {
     }
     setSent("sending");
     try {
-      // The agent should have the user's current data before it applies (as "Apply via AI agent" does).
-      await syncWithAgent(settings).catch(() => undefined);
+      // Best effort: the agent catches up with the user's data (Drive) — never a condition for sending.
+      await prepareAgentForJob(settings);
       const posting: Job = {
         ...EMPTY_JOB,
         position: job.title,
