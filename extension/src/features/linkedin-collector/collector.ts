@@ -30,8 +30,11 @@ import {
  *  - no request to LinkedIn of any kind (no API/voyager calls, no fetch of a LinkedIn page);
  *  - no click, focus, scroll, keypress or form submit on LinkedIn's own elements; no Easy Apply;
  *    the Apply link's href is read, never followed;
- *  - no polling: one MutationObserver (debounced) to re-read the page and re-attach the host, plus
- *    passive scroll/resize listeners to keep the buttons on their places;
+ *  - no polling: one MutationObserver (debounced, with a max wait) to re-read the page and re-attach
+ *    the host, plus passive scroll/resize listeners and a ResizeObserver on the job's pane to keep
+ *    the buttons on their places. Placing a button only reads rects — it never re-parses the posting
+ *    on a scroll frame — and the "Apply via Filler AI" button stays put while LinkedIn re-renders its
+ *    Apply link: it follows the new node at once instead of hiding until the next re-read;
  *  - one host element (a custom element in the top layer, closed shadow root), nothing put inside
  *    LinkedIn's own markup, and no `web_accessible_resources` a page could probe for.
  * The list is virtualized: what isn't rendered isn't collected — the status says to scroll or open
@@ -40,6 +43,8 @@ import {
 
 const HOST_TAG = "filler-linkedin";
 const MUTATION_DEBOUNCE_MS = 400;
+/** LinkedIn's page never stops mutating (counters, messaging, ads): the re-read can't wait for a quiet moment forever. */
+const MUTATION_MAX_WAIT_MS = 1000;
 const TOAST_MS = 9000;
 
 declare global {
@@ -432,11 +437,15 @@ function startCollector(): Collector {
   };
 
   const placeAgent = (): DOMRect | null => {
+    // LinkedIn re-renders its top card on its own (counters, "Save" state, …) and swaps the Apply
+    // node: follow the new one now, rather than hide the button until the debounced re-read.
+    if (apply && !apply.link.isConnected) setApply(findApplyLink(document));
     const link = apply?.link;
-    const job = currentJob(document, pageHref());
-    const rect = link?.isConnected ? link.getBoundingClientRect() : null;
+    // The id only, from the URL: this runs on every scroll frame, the posting isn't re-parsed here.
+    const jobId = jobIdFromHref(pageHref());
+    const rect = link ? link.getBoundingClientRect() : null;
     const clip = link ? clipOf(link) : null;
-    const visible = Boolean(kind && job && rect && clip && rect.height > 0 && rect.top >= clip.top && rect.bottom <= clip.bottom);
+    const visible = Boolean(kind && jobId && rect && clip && rect.height > 0 && rect.top >= clip.top && rect.bottom <= clip.bottom);
     agent.hidden = !visible;
     if (!visible || !rect || !link) return null;
     // Right of everything on Apply's row (Apply, Save, …).
@@ -446,8 +455,8 @@ function startCollector(): Collector {
       const r = other.getBoundingClientRect();
       if (r.width > 0 && r.width < 400 && Math.abs(r.top + r.height / 2 - (rect.top + rect.height / 2)) < 8 && r.left >= rect.left) rowRight = Math.max(rowRight, r.right);
     }
-    const done = agentState.get(job!.id) === "done";
-    agent.textContent = done ? `✓ ${t.agent}` : `✦ ${t.agent}`;
+    const label = agentState.get(jobId) === "done" ? `✓ ${t.agent}` : `✦ ${t.agent}`;
+    if (agent.textContent !== label) agent.textContent = label;
     place(agent, { top: rect.top, left: rowRight + 10, height: rect.height });
     return agent.getBoundingClientRect();
   };
@@ -498,6 +507,19 @@ function startCollector(): Collector {
     else place(toast, { bottom: innerHeight - anchor.top + 6, left });
   };
 
+  // The job's pane growing or shrinking (logo, insights, "Show more" loading in) moves the Apply
+  // row without any mutation near it: follow it on the next frame, not on the next re-read.
+  const resizes = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule()) : null;
+  let watched: Element | null = null;
+  function setApply(next: typeof apply) {
+    apply = next;
+    const pane = next?.link.closest(DETAILS_SELECTOR) ?? next?.link.parentElement ?? null;
+    if (pane === watched) return;
+    if (watched) resizes?.unobserve(watched);
+    watched = pane;
+    if (pane) resizes?.observe(pane);
+  }
+
   let frame = 0;
   const schedule = () => {
     if (frame) return;
@@ -514,7 +536,7 @@ function startCollector(): Collector {
   const reread = () => {
     cards = findJobCards(document);
     eligible = new Set(scanJobCards(document).jobs.map((job) => job.id));
-    apply = findApplyLink(document);
+    setApply(findApplyLink(document));
     header = kind === "list" ? findResultsHeader(document) : null;
   };
 
@@ -523,7 +545,7 @@ function startCollector(): Collector {
     if (!kind) {
       host.remove();
       cards = [];
-      apply = null;
+      setApply(null);
       return;
     }
     attach();
@@ -532,15 +554,24 @@ function startCollector(): Collector {
   };
 
   let debounce: ReturnType<typeof setTimeout> | null = null;
+  let pendingSince = 0;
+  const flush = () => {
+    debounce = null;
+    pendingSince = 0;
+    if (!kind) return;
+    if (!host.isConnected) attach();
+    reread();
+    schedule();
+  };
   const observer = new MutationObserver(() => {
+    if (!kind) return;
+    // Keep the buttons on what's on screen now (cheap: rects only, once per frame)…
+    schedule();
+    // …and re-read the page once it settles, or at least once a second while it never does.
     if (debounce) clearTimeout(debounce);
-    debounce = setTimeout(() => {
-      debounce = null;
-      if (!kind) return;
-      if (!host.isConnected) attach();
-      reread();
-      schedule();
-    }, MUTATION_DEBOUNCE_MS);
+    pendingSince ||= Date.now();
+    const wait = Math.max(0, Math.min(MUTATION_DEBOUNCE_MS, pendingSince + MUTATION_MAX_WAIT_MS - Date.now()));
+    debounce = setTimeout(flush, wait);
   });
 
   let lastHref = pageHref();
@@ -569,6 +600,7 @@ function startCollector(): Collector {
   return {
     stop() {
       observer.disconnect();
+      resizes?.disconnect();
       if (debounce) clearTimeout(debounce);
       if (toastTimer) clearTimeout(toastTimer);
       if (frame) cancelAnimationFrame(frame);

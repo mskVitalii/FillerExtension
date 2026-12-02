@@ -315,6 +315,47 @@ describe("on-page collector", () => {
     document.removeEventListener("click", pageClicks);
   });
 
+  it("keeps \"Apply via Filler AI\" in place while LinkedIn re-renders or moves its Apply row", async () => {
+    const roots: ShadowRoot[] = [];
+    const attach = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init: ShadowRootInit) {
+      const root = attach.call(this, init);
+      roots.push(root);
+      return root;
+    });
+    // jsdom has no layout: LinkedIn's Apply link (whichever node it currently is) sits at `applyTop`.
+    let applyTop = 200;
+    const isApply = (node: Element) => node === findApplyLink(document)?.link;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return isApply(this) ? new DOMRect(100, applyTop, 80, 32) : new DOMRect(0, 0, 0, 0);
+    });
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+    bootLinkedInCollector();
+    await frame();
+    const agent = roots[0].querySelector<HTMLButtonElement>("button.agent")!;
+    expect(agent.hidden).toBe(false);
+    expect(agent.style.top).toBe("200px");
+    expect(agent.style.left).toBe("190px");
+
+    // LinkedIn swaps the Apply node for an identical one, then the user scrolls before the re-read:
+    // the button stays where it is instead of vanishing until the page settles.
+    const old = findApplyLink(document)!.link;
+    old.replaceWith(old.cloneNode(true));
+    document.dispatchEvent(new Event("scroll"));
+    await frame();
+    expect(agent.hidden).toBe(false);
+    expect(agent.style.top).toBe("200px");
+
+    // The pane's layout shifts (and the page keeps mutating): the button follows on the next frame,
+    // without waiting for a quiet moment.
+    applyTop = 260;
+    document.body.append(document.createElement("div"));
+    await frame();
+    expect(agent.style.top).toBe("260px");
+    expect(agent.textContent).toBe("✦ Apply via Filler AI");
+  });
+
   it("stays idle off the jobs pages", () => {
     window.__fillerLinkedInTestHref = "https://www.linkedin.com/feed/";
     bootLinkedInCollector();
