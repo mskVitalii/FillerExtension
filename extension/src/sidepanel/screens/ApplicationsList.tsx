@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useI18n, useT } from "@/i18n/react";
-import { ArrowLeft, Download, ExternalLink, Eye, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Bug, Download, ExternalLink, Eye, Loader2, Search, Trash2 } from "lucide-react";
 import { SubmissionsTimeline } from "@/components/charts/SubmissionsTimeline";
 import { DayTimeline } from "@/components/charts/DayTimeline";
 import { FillStatsPanel } from "@/components/FillStatsPanel";
@@ -25,6 +25,10 @@ import { listProjects } from "@/features/projects/store";
 import type { AdaptedCvRecord, Application, ApplicationStatus, UrlActivation } from "@/types/application";
 import { AiErrorMessage } from "@/components/AiErrorMessage";
 import { ApplicationMailThread } from "./ApplicationMailThread";
+import { FormSnapshotView } from "@/components/dev/FormSnapshotView";
+import { useDevMode } from "@/features/dev-mode/use-dev-mode";
+import { getFormSnapshotById, listFormSnapshots, type SnapshotIndexEntry } from "@/features/dev-mode/snapshots";
+import type { FormSnapshot } from "@/features/autofill/dev-snapshot-types";
 
 const STATUS_OPTIONS: ApplicationStatus[] = ["draft", "applied", "interview", "rejected", "offer"];
 const EMPTY_STATS: SubmissionStats = { total: 0, lastWindow: 0, avgPerDay: 0, byDay: [], series: [] };
@@ -131,6 +135,28 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
   /** The current project's applications and statistics, or every project's. */
   const [allProjects, setAllProjects] = useState(false);
   const [hasProjects, setHasProjects] = useState(false);
+  const devMode = useDevMode();
+  const [snapshotIndex, setSnapshotIndex] = useState<SnapshotIndexEntry[]>([]);
+  /** The row (its URL) whose form snapshot is open, and that snapshot once read. */
+  const [openSnapshot, setOpenSnapshot] = useState<{ url: string; snapshot: FormSnapshot | null } | null>(null);
+
+  useEffect(() => {
+    if (devMode) void listFormSnapshots().then(setSnapshotIndex);
+  }, [devMode]);
+
+  function snapshotEntryFor(row: ActivityRow): SnapshotIndexEntry | undefined {
+    return snapshotIndex.find((e) => e.url === row.url || (row.application && e.appId === row.application.id));
+  }
+
+  async function toggleSnapshot(row: ActivityRow, entry: SnapshotIndexEntry) {
+    if (openSnapshot?.url === row.url) {
+      setOpenSnapshot(null);
+      return;
+    }
+    setOpenSnapshot({ url: row.url, snapshot: null });
+    const snapshot = await getFormSnapshotById(entry.appId);
+    setOpenSnapshot((current) => (current?.url === row.url ? { url: row.url, snapshot } : current));
+  }
 
   useEffect(() => {
     void load(allProjects);
@@ -350,6 +376,25 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
                       onAction={(action) => handleAdaptedCv(row.application!, row.application!.adaptedCv!, action)}
                     />
                   )}
+                </div>
+              )}
+              {devMode && snapshotEntryFor(row) && (
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    onClick={() => void toggleSnapshot(row, snapshotEntryFor(row)!)}
+                    className="flex w-fit items-center gap-1 rounded-md border border-dashed border-amber-500/60 px-2 py-0.5 text-xs hover:bg-muted"
+                  >
+                    <Bug className="h-3.5 w-3.5 text-amber-600" />
+                    {t("apps.formSnapshot")} · {snapshotEntryFor(row)!.fields}
+                  </button>
+                  {openSnapshot?.url === row.url &&
+                    (openSnapshot.snapshot ? (
+                      <div className="rounded-md border border-dashed border-amber-500/60 p-2 text-xs">
+                        <FormSnapshotView snapshot={openSnapshot.snapshot} />
+                      </div>
+                    ) : (
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    ))}
                 </div>
               )}
               {row.application && <ApplicationMailThread mails={row.application.correspondence} />}

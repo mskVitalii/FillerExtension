@@ -4,6 +4,7 @@ import { resolvePhone } from "@/lib/phone";
 import { collapse } from "../field-signal";
 import { typeSearchText } from "../native-setter";
 import { noteSeenOptions } from "../option-capture";
+import { traceListbox } from "../dev-trace";
 import type { AtsAdapter, AtsStep, AtsStepKind, CvHistory, EducationEntry, QuestionHints, WorkEntry } from "./types";
 import {
   clickLikeUser,
@@ -206,6 +207,7 @@ export async function pickFromListbox(btn: HTMLElement, candidates: string[]): P
   if (!opened) return false;
   const texts = opened.options.map((o) => collapse(o.textContent ?? ""));
   noteSeenOptions(texts);
+  traceListbox(opened.options, "open");
   const chosen = pickBestOption(texts, candidates);
   if (!chosen) {
     closeList(btn);
@@ -275,6 +277,7 @@ export async function fillPrompt(input: HTMLInputElement, candidates: string[], 
     if (!results) continue;
     const texts = results.map((r) => collapse(r.textContent ?? ""));
     noteSeenOptions(texts);
+    traceListbox(results, "search");
     const chosen = pickBestOption(texts, candidates);
     if (!chosen) {
       pressKey(input, "Escape");

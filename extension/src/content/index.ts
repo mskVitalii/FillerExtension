@@ -25,6 +25,8 @@ import { INSERT_FIELD_LABELS } from "@/features/autofill/insert-field-labels";
 import { base64ToFile } from "@/lib/base64";
 import { atsOf, type FillFieldStat, type FillRun } from "@/features/fill-stats/stats";
 import type { FieldDecider } from "@/features/autofill/ai-assist";
+import { startTrace, stopTrace } from "@/features/autofill/dev-trace";
+import { buildFormSnapshot } from "@/features/autofill/dev-snapshot";
 
 /**
  * The Autofill's AI pass, answered by the background (`DECIDE_FIELDS`) — the page never talks to
@@ -108,14 +110,32 @@ function registerMessageListener(): void {
       }
 
       case "AUTOFILL": {
+        if (message.devSnapshot) startTrace();
         void autofillDocument(message.profile, { onReport: reportFillStats, decideFields })
-          .then((result) => {
-            const response: RuntimeMessage = { type: "AUTOFILL_RESULT", ...result };
+          .then(async (result) => {
+            const snapshot = message.devSnapshot
+              ? await buildFormSnapshot({ trigger: "autofill", probe: false, traces: stopTrace() }).catch((error: unknown) => {
+                  console.warn("[Filler] form snapshot failed", error);
+                  return null;
+                })
+              : undefined;
+            const response: RuntimeMessage = { type: "AUTOFILL_RESULT", ...result, snapshot };
             sendResponse(response);
           })
           .catch((error: unknown) => {
             console.error("AUTOFILL failed", error);
+            stopTrace();
             sendResponse({ type: "AUTOFILL_RESULT", filled: 0, total: 0, generatedPassword: null });
+          });
+        return true;
+      }
+
+      case "SNAPSHOT_FORM": {
+        void buildFormSnapshot({ trigger: "manual", probe: message.probe })
+          .then((snapshot) => sendResponse({ type: "FORM_SNAPSHOT", snapshot } satisfies RuntimeMessage))
+          .catch((error: unknown) => {
+            console.error("SNAPSHOT_FORM failed", error);
+            sendResponse({ type: "FORM_SNAPSHOT", snapshot: null } satisfies RuntimeMessage);
           });
         return true;
       }

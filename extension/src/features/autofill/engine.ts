@@ -31,6 +31,7 @@ import type { FillFieldStat } from "@/features/fill-stats/stats";
 import { backingSelect, repaintFacade } from "./select-facade";
 import { radioOptionLabel } from "./pick-questions";
 import { setChecked } from "./checkboxes";
+import { setTraceCurrent, traceField } from "./dev-trace";
 
 const FILLABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="combobox"]';
 
@@ -311,6 +312,7 @@ async function autofillRun(
     // A field an earlier AI pass on this page classified fills offline now, like a detected one.
     const field = detected ?? (decide ? cachedAiField(target) : null);
     if (!field) {
+      traceField(target, { outcome: "unclassified", before: readValue(target), note: decide && aiClassifiable(target) ? "sent to AI to classify" : "no profile field matched" });
       if (decide && aiClassifiable(target)) {
         unclassified.push({ ref: fieldRef(target), facade: facade && fieldRef(facade), before: readValue(target), pending: pendingKind(target) });
       }
@@ -318,11 +320,17 @@ async function autofillRun(
     }
     // A salary <select> that only picks the currency or the period ("EUR", "pro Jahr" — concludis
     // puts both right after the amount, under the same label) is not the amount.
-    if (field === "expectedSalary" && target instanceof HTMLSelectElement && !hasNumericOption(target)) continue;
+    if (field === "expectedSalary" && target instanceof HTMLSelectElement && !hasNumericOption(target)) {
+      traceField(target, { field, outcome: "skipped", note: "currency/period select next to the salary" });
+      continue;
+    }
     const value = profileValue(profile, field);
     const stat: FillFieldStat = { kind: fieldKind(el), field, label: fieldQuestionText(el).slice(0, 120), filler: "no-value" };
     stats.push(stat);
-    if (!value) continue;
+    if (!value) {
+      traceField(target, { field, outcome: "no-value", before: readValue(target) });
+      continue;
+    }
     await options.beforeFill?.();
     const outcome = await fillProfileField(target, facade, field, value, profile, ats, stat, Boolean(decide));
     if (outcome.guard) {
@@ -428,9 +436,14 @@ async function fillProfileField(
   const key = describeField(target);
   stat.filler = "failed";
   takeSeenOptions();
-  if (await fillWithAdapter(target, field, value, profile, ats)) {
+  setTraceCurrent(target);
+  traceField(target, { field, value, before, outcome: "failed" });
+  const ok = await fillWithAdapter(target, field, value, profile, ats);
+  setTraceCurrent(null);
+  if (ok) {
     if (facade) repaintFacade(facade, target as HTMLSelectElement);
     stat.filler = "filled";
+    traceField(target, { outcome: "filled" });
     const guard: GuardedFill = {
       el: target,
       before,
@@ -501,7 +514,11 @@ async function runAiPass(
     const el = liveElement(miss.ref);
     if (!el || readValue(el) !== miss.before) return;
     const apply = (target: HTMLElement) => applyOptionChoice(target, miss.field, choice, miss.query, profile, ats);
-    if (!(await apply(el))) return;
+    setTraceCurrent(el);
+    const ok = await apply(el);
+    setTraceCurrent(null);
+    traceField(el, { ai: true, note: `AI chose option "${choice}"${ok ? "" : " — but picking it failed"}`, ...(ok ? { outcome: "filled" as const } : {}) });
+    if (!ok) return;
     const facade = miss.facade && liveElement(miss.facade);
     if (facade && el instanceof HTMLSelectElement) repaintFacade(facade, el);
     miss.stat.filler = "filled";
@@ -511,12 +528,17 @@ async function runAiPass(
   };
 
   const answers = await decideCached(decide, misses.map((m) => m.pick), unclassified.map((u) => u.pending));
-  for (const miss of misses) await applyPick(miss, answers.choice(miss.pick.key));
+  for (const miss of misses) {
+    const choice = answers.choice(miss.pick.key);
+    if (!choice) traceField(miss.ref.el, { ai: true, note: "AI found no matching option" });
+    await applyPick(miss, choice);
+  }
 
   const followUp: OptionMiss[] = [];
   for (const field of unclassified) {
     const key = answers.field(field.pending.key);
     if (!key) continue;
+    traceField(field.ref.el, { ai: true, field: key, note: `AI classified it as ${key}` });
     const el = liveElement(field.ref);
     if (!el || readValue(el) !== field.before) continue;
     if (key === "expectedSalary" && el instanceof HTMLSelectElement && !hasNumericOption(el)) continue;

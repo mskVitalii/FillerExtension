@@ -146,6 +146,7 @@ export function SettingsPanel({
   const [savingLegendContent, setSavingLegendContent] = useState(false);
 
   const [autofillOnOpen, setAutofillOnOpen] = useState(true);
+  const [devMode, setDevMode] = useState(false);
   const [jobsucheEnabled, setJobsucheEnabled] = useState(true);
   const [jobsucheDenied, setJobsucheDenied] = useState(false);
   const [theirstackEnabled, setTheirstackEnabled] = useState(true);
@@ -208,6 +209,7 @@ export function SettingsPanel({
   useEffect(() => {
     void getPreferences().then((prefs) => {
       setAutofillOnOpen(prefs.autofillOnOpen);
+      setDevMode(prefs.devMode);
       setJobsucheEnabled(prefs.jobsucheEnabled);
       setTheirstackEnabled(prefs.theirstackEnabled);
       setLoopcvEnabled(prefs.loopcvEnabled);
@@ -265,6 +267,11 @@ export function SettingsPanel({
     const next = checked && granted;
     setLoopcvEnabled(next);
     await setPreferences({ loopcvEnabled: next });
+  }
+
+  async function handleToggleDevMode(checked: boolean) {
+    setDevMode(checked);
+    await setPreferences({ devMode: checked });
   }
 
   async function handleToggleAutofillOnOpen(checked: boolean) {
@@ -626,6 +633,13 @@ export function SettingsPanel({
               onChange={(e) => void handleToggleAutofillOnOpen(e.target.checked)}
             />
             {t("settings.autofillOnOpen")}
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={devMode} onChange={(e) => void handleToggleDevMode(e.target.checked)} />
+            <span>
+              {t("settings.devMode")}
+              <span className="block text-xs text-muted-foreground">{t("settings.devModeHint")}</span>
+            </span>
           </label>
         </CardContent>
       </Card>

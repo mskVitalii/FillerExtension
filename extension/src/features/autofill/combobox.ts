@@ -1,6 +1,7 @@
 import { collapse } from "./field-signal";
 import { fillElement, typeSearchText } from "./native-setter";
 import { noteSeenOptions } from "./option-capture";
+import { describeListbox, scrollContainerOf, traceListbox, type ListboxSeen } from "./dev-trace";
 import { nameVariants } from "./country-names";
 
 /**
@@ -372,6 +373,7 @@ async function attemptComboboxPick(
 
     const texts = options.map((opt) => collapse(opt.textContent ?? ""));
     noteSeenOptions(texts);
+    traceListbox(options, "open");
     const chosen = pickOption(texts);
     if (!chosen) return { picked: false, menuOpened: true, rows: options.length };
     const target = options[texts.indexOf(chosen)];
@@ -437,6 +439,7 @@ async function searchAndPick(
   timeoutMs: number,
   scoped: boolean,
 ): Promise<boolean> {
+  let lastSeen: HTMLElement[] = [];
   try {
     typeSearchText(el, query);
     for (let waited = 0; waited <= timeoutMs; waited += SEARCH_POLL_MS) {
@@ -446,11 +449,17 @@ async function searchAndPick(
       const texts = options.map((opt) => collapse(opt.textContent ?? ""));
       noteSeenOptions(texts);
       const chosen = pickOption(texts);
-      if (!chosen) continue;
+      if (!chosen) {
+        // Logged once the poll gives up below, not on every 100 ms tick.
+        lastSeen = options;
+        continue;
+      }
+      traceListbox(options, "search", query);
       clickOption(options[texts.indexOf(chosen)]);
       await delay(50);
       return true;
     }
+    if (lastSeen.length > 0) traceListbox(lastSeen, "search", query);
     typeSearchText(el, "");
     return false;
   } finally {
@@ -549,4 +558,48 @@ export async function pickComboboxOption(el: HTMLElement, choice: string, query:
   if ((await attemptComboboxPick(el, exact, true)).picked) return true;
   if (!(el instanceof HTMLInputElement) || !isComboboxLike(el) || !query) return false;
   return searchAndPick(el, query, exact, SEARCH_TIMEOUT_MS, !isFlyoutOnly(el));
+}
+
+const PROBE_SCROLL_SETTLE_MS = 400;
+const PROBE_MAX_SCROLLS = 12;
+
+/**
+ * Developer mode's read of a dropdown (`dev-snapshot.ts`): opens it the way the filler does, notes
+ * what it rendered, then scrolls its list to the end until no new rows come — the check for "the
+ * option was only missing because it hadn't loaded yet". Closes it again; never picks anything.
+ */
+export async function probeComboboxList(el: HTMLElement): Promise<ListboxSeen | null> {
+  if (!isComboboxLike(el)) return null;
+  try {
+    const first = await openFlyout(el, !isFlyoutOnly(el));
+    if (first.length === 0) return null;
+    const seen = describeListbox(first, "probe");
+    const texts = new Set(first.map((n) => collapse(n.textContent ?? "")).filter(Boolean));
+    let steps = 0;
+    for (; steps < PROBE_MAX_SCROLLS; steps++) {
+      const rows = widgetOptionEls(el, documentScanAllowed(el, !isFlyoutOnly(el)));
+      const box = scrollContainerOf(rows);
+      if (!box || box.scrollTop + box.clientHeight >= box.scrollHeight - 2) break;
+      box.scrollTop = box.scrollHeight;
+      box.dispatchEvent(new Event("scroll", { bubbles: true }));
+      rows[rows.length - 1]?.scrollIntoView?.({ block: "nearest" });
+      await delay(PROBE_SCROLL_SETTLE_MS);
+      const before = texts.size;
+      for (const n of widgetOptionEls(el, documentScanAllowed(el, !isFlyoutOnly(el)))) {
+        const text = collapse(n.textContent ?? "");
+        if (text) texts.add(text);
+      }
+      if (texts.size === before) {
+        steps++;
+        break;
+      }
+    }
+    seen.afterScroll = { rows: texts.size, steps };
+    seen.options = [...texts].slice(0, 300);
+    return seen;
+  } catch {
+    return null;
+  } finally {
+    closeFlyout(el);
+  }
 }

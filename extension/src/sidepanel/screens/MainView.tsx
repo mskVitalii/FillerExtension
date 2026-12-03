@@ -75,6 +75,9 @@ import { cn } from "@/lib/utils";
 import { isEmailAddress } from "@/lib/email";
 import { AgentApplyButton } from "@/components/AgentApplyButton";
 import { AiErrorMessage } from "@/components/AiErrorMessage";
+import { DevFormSnapshotPanel } from "@/components/dev/FormSnapshotView";
+import { useDevMode } from "@/features/dev-mode/use-dev-mode";
+import { saveFormSnapshot } from "@/features/dev-mode/snapshots";
 
 /**
  * Toggles "Pick fields on page" from the keyboard while the Side Panel is
@@ -171,6 +174,7 @@ export function MainView({
   const [improvingOutreach, setImprovingOutreach] = useState(false);
   const [autofillStatus, setAutofillStatus] = useState<string | null>(null);
   const [autofilling, setAutofilling] = useState(false);
+  const devMode = useDevMode();
   const [error, setError] = useState<string | null>(null);
   const [cleanedNotice, setCleanedNotice] = useState<string | null>(null);
   const [driveSaveStatus, setDriveSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -1635,16 +1639,14 @@ export function MainView({
     setAutofillStatus(null);
     setAutofilling(true);
     try {
-      const response = await sendMessage<{
-        type: "AUTOFILL_RESULT";
-        filled: number;
-        total: number;
-        generatedPassword: string | null;
-      }>({
+      const { devMode: devSnapshot } = await getPreferences();
+      const response = await sendMessage<MessageOf<"AUTOFILL_RESULT">>({
         type: "AUTOFILL",
         tabId,
         profile,
+        devSnapshot,
       });
+      if (devSnapshot && response.snapshot) void saveFormSnapshot(job.url, response.snapshot).catch(() => undefined);
       setAutofillStatus(t("main.filledFields", { filled: response.filled, total: response.total }));
       if (response.generatedPassword) await handleGeneratedPassword(response.generatedPassword);
       // spec_6 — only an actual fill counts as "worked this posting", not
@@ -2175,6 +2177,7 @@ export function MainView({
         </p>
       )}
       {autofillStatus && <AiErrorMessage text={autofillStatus} className="text-xs text-muted-foreground" />}
+      {devMode && <DevFormSnapshotPanel tabId={tabId} jobUrl={job.url} />}
 
       {setupComplete && (
         <div>

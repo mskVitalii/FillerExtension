@@ -28,6 +28,7 @@ import { ensureContentScript, findBlockedFrameOrigins } from "./inject-content-s
 import { setCoverLetterRun } from "@/features/storage/session";
 import { addCollectedLinkedInJobs, getCollectedLinkedInJobs, sanitizeIncoming } from "@/features/linkedin-collector/store";
 import { findEmployerPosting } from "@/features/linkedin-collector/employer-posting";
+import { mergeSnapshots } from "@/features/autofill/dev-snapshot-types";
 import { handOffLinkedInJobToAgent } from "@/features/linkedin-collector/agent-handoff";
 import type { ElementLocator } from "@/features/autofill/element-locator";
 
@@ -231,7 +232,17 @@ async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | 
         filled: results.reduce((sum, r) => sum + r.filled, 0),
         total: results.reduce((sum, r) => sum + r.total, 0),
         generatedPassword: results.map((r) => r.generatedPassword).find(Boolean) ?? null,
+        snapshot: message.devSnapshot
+          ? mergeSnapshots(results.flatMap((r) => (r.snapshot ? [r.snapshot] : [])), "autofill")
+          : undefined,
       };
+    }
+
+    case "SNAPSHOT_FORM": {
+      const frameIds = await ensureContentScript(message.tabId);
+      const responses = await sendToFrames(message.tabId, frameIds, message);
+      const parts = responses.flatMap((r) => (r.type === "FORM_SNAPSHOT" && r.snapshot ? [r.snapshot] : []));
+      return { type: "FORM_SNAPSHOT", snapshot: mergeSnapshots(parts, "manual") };
     }
 
     case "GENERATE_COVER_LETTER": {

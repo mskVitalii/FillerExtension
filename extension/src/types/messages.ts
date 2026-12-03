@@ -15,6 +15,7 @@ import type { InsertField } from "@/features/autofill/insert-field-labels";
 import type { DateInputKind } from "@/lib/date-format";
 import type { FillRun } from "@/features/fill-stats/stats";
 import type { FieldDecisionRequest, FieldDecisionResult } from "@/features/autofill/ai-assist";
+import type { FormSnapshot } from "@/features/autofill/dev-snapshot-types";
 import type { LinkedInJobLink } from "@/features/linkedin-collector/links";
 
 /**
@@ -42,8 +43,19 @@ export type RuntimeMessage =
   | { type: "COMPLETE_JOB"; job: Job; text: string }
   | { type: "GET_PROFILE" }
   | { type: "PROFILE_DATA"; profile: Profile }
-  | { type: "AUTOFILL"; tabId: number; profile: Profile }
-  | { type: "AUTOFILL_RESULT"; filled: number; total: number; generatedPassword: string | null }
+  /** `devSnapshot`: Developer mode — trace the run and answer with a snapshot of the form's fields. */
+  | { type: "AUTOFILL"; tabId: number; profile: Profile; devSnapshot?: boolean }
+  | {
+      type: "AUTOFILL_RESULT";
+      filled: number;
+      total: number;
+      generatedPassword: string | null;
+      /** Developer mode only: the form's fields after the fill, with what the fill did to each. */
+      snapshot?: FormSnapshot | null;
+    }
+  /** Developer mode: snapshot the form's fields now; `probe` opens and scrolls every dropdown to read all its options. */
+  | { type: "SNAPSHOT_FORM"; tabId: number; probe: boolean }
+  | { type: "FORM_SNAPSHOT"; snapshot: FormSnapshot | null }
   /** Content script → background, once an Autofill's refill guard settled: what happened to each profile field. */
   | { type: "FILL_STATS_REPORT"; run: FillRun }
   /**

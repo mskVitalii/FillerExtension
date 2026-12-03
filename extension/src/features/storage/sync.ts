@@ -49,6 +49,11 @@ export interface Preferences {
   theirstackEnabled: boolean;
   /** Job Search: also read LoopCV (with its key, `loopcv-provider.ts`) next to the chosen provider. */
   loopcvEnabled: boolean;
+  /**
+   * Settings → Developer mode: every Autofill also snapshots the form's fields (with styles, options
+   * and what the fill did to each) and the main view / Applications list show it.
+   */
+  devMode: boolean;
 }
 
 const DEFAULT_PREFERENCES: Preferences = {
@@ -70,6 +75,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   jobsucheEnabled: true,
   theirstackEnabled: true,
   loopcvEnabled: true,
+  devMode: false,
 };
 
 /**
