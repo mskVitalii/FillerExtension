@@ -17,6 +17,7 @@ import { pageRadioQuestions } from "./pick-questions";
 import { looksLikeSalutationOptions } from "@/lib/salutation";
 import { fillElement } from "./native-setter";
 import { catchAllKind, isCatchAllField } from "./catch-all";
+import { currentAnswer } from "./field-state";
 
 // A `<button aria-haspopup="listbox">` is a dropdown (Headless UI's Listbox on Helsing's form, Workday).
 const FILLABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="combobox"], button[aria-haspopup="listbox"]';
@@ -62,6 +63,11 @@ export interface CustomQuestion {
   formValues?: { label: string; value: string }[];
   /** For a catch-all: a cover letter is already attached in a file field of the form. */
   coverLetterAttached?: boolean;
+  /**
+   * What the field already holds (Autofill, the ATS or the user filled it). Such a question is not
+   * sent to the AI and its answer is never written over it — the Side Panel shows this as its answer.
+   */
+  currentValue?: string;
 }
 
 /**
@@ -235,6 +241,7 @@ async function detectCustomQuestionsUncached(): Promise<CustomQuestion[]> {
     options: field.options,
     numeric: field.numeric,
     dateKind: field.dateKind,
+    currentValue: currentAnswer(field.select ?? field.el) || undefined,
     ...catchAllInfo(field),
   }));
   return [...questions, ...radioQuestions(questions.length)];
@@ -359,31 +366,6 @@ export function questionAnswerKey(q: Pick<CustomQuestion, "question" | "locator"
 }
 
 /**
- * A `role="combobox"` trigger with no real selection yet very often still
- * has non-empty `textContent` — its own placeholder ("Select your level",
- * "Choose…", "--") is rendered as visible text rather than carried in a
- * `placeholder` attribute the way a plain `<input>` would. Without this, a
- * freshly-detected combobox reads as "already answered" from the moment
- * it's scanned and `fillCustomQuestionAnswers` would skip it forever —
- * the AI answer never gets written in. Intentionally narrow (a fixed set of
- * placeholder-shaped phrases) so a combobox that already shows a genuine
- * selected option — which is exactly what this function exists to protect
- * — is never mistaken for an empty one.
- */
-const COMBOBOX_PLACEHOLDER_RE = /^(please\s+)?(select|choose|pick)\b|^-+$|^(bitte\s+)?(aus)?w(ä|ae)hlen\b/i;
-
-function isEmptyField(el: HTMLElement): boolean {
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
-    return el.value.trim() === "";
-  }
-  const text = (el.textContent ?? "").trim();
-  if (!text) return true;
-  // A dropdown trigger — `role="combobox"`, or a `<button aria-haspopup="listbox">` (Workday) — showing its placeholder.
-  const isTrigger = el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") === "listbox";
-  return isTrigger && COMBOBOX_PLACEHOLDER_RE.test(text);
-}
-
-/**
  * Writes AI-generated answers back into their fields. Re-scans rather than
  * holding element references from an earlier `detectCustomQuestions` call —
  * keeps this stateless across the detect → answer → fill round-trip and
@@ -410,7 +392,7 @@ async function fillCustomQuestionAnswersUncached(
   const write = (target: HTMLElement, answer: string) => ats?.fillAnswer?.(target, answer) ?? fillComboboxAnswer(target, answer);
   for (const { question, el, select } of scanQuestionFields(ats)) {
     const answer = answers[question];
-    if (!answer || !isEmptyField(select ?? el)) continue;
+    if (!answer || currentAnswer(select ?? el)) continue;
     if (select) {
       // A facade: the native select takes the answer, the facade is repainted to show it.
       if (fillElement(select, answer)) {

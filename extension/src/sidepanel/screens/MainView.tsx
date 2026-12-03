@@ -131,6 +131,13 @@ type CoverLetterTab = "draft" | "translate";
  * also cached per tab in `chrome.storage.session`, so a view that was dropped
  * (tab limit, panel reopened) restores its draft.
  */
+/** Answers the page already holds (`CustomQuestion.currentValue`), keyed like `questionAnswers`. */
+function answersOnPage(questions: CustomQuestion[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const q of questions) if (q.currentValue) out[questionAnswerKey(q)] = q.currentValue;
+  return out;
+}
+
 export function MainView({
   tabId,
   tabUrl,
@@ -855,8 +862,9 @@ export function MainView({
     // whose real question lives in a sibling `<p>` the deterministic pass
     // missed), and text-keying would collapse them into one answer slot —
     // one field silently gets no answer, or the other field's answer.
-    const answersByQuestion = { ...questionAnswers, ...seed };
-    const pending = questions.filter((q) => !answersByQuestion[questionAnswerKey(q)]);
+    const answersByQuestion = { ...questionAnswers, ...answersOnPage(questions), ...seed };
+    // A field the page already holds an answer in (Autofill's own pass, the ATS, the user) isn't asked about again.
+    const pending = questions.filter((q) => !q.currentValue && !answersByQuestion[questionAnswerKey(q)]);
 
     setAnsweringAllQuestions(true);
     try {
@@ -1161,10 +1169,13 @@ export function MainView({
     const checkboxes = checkboxResponse?.checkboxes ?? [];
     const questions = questionResponse?.questions ?? [];
     setCustomQuestions(questions);
+    // What the page already shows is the answer: the card says so, and the AI isn't asked to redo it.
+    const onPage = answersOnPage(questions);
+    if (Object.keys(onPage).length > 0) setQuestionAnswers((prev) => ({ ...prev, ...onPage }));
     if (checkboxes.length === 0) setCheckboxDecisions([]);
 
     if (!hasApiKey) return;
-    const pending = questions.filter((q) => !questionAnswers[questionAnswerKey(q)]);
+    const pending = questions.filter((q) => !q.currentValue && !questionAnswers[questionAnswerKey(q)]);
     if (checkboxes.length === 0 && pending.length === 0) return;
 
     setDecidingPageContent(true);
