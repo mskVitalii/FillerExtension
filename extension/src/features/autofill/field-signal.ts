@@ -51,9 +51,32 @@ function textExcluding(node: Node, exclude: HTMLElement): string {
   return text;
 }
 
+/**
+ * The field's own tree: its shadow root when it lives inside a web component (SmartRecruiters'
+ * `spl-input` keeps `<label for="facebook-input">` next to the input in its shadow root), else the
+ * document. `doc.querySelector`/`getElementById` never look inside a shadow root.
+ */
+function fieldRoot(el: HTMLElement): Document | ShadowRoot {
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? root : el.ownerDocument;
+}
+
+/** A shadow host's own `label`/`aria-label` attribute (`<spl-input label="Facebook">`), for a field inside its shadow root. */
+function fromShadowHost(el: HTMLElement): string {
+  const root = el.getRootNode();
+  if (!(root instanceof ShadowRoot)) return "";
+  const host = root.host;
+  return collapse(host.getAttribute("label") ?? host.getAttribute("aria-label") ?? "");
+}
+
 function fromLabelElement(el: HTMLElement): string {
-  const doc = el.ownerDocument;
+  const doc = fieldRoot(el);
   const id = el.getAttribute("id");
+  const ownLabels = (el as HTMLInputElement).labels;
+  if (ownLabels && ownLabels.length) {
+    const text = collapse(textExcluding(ownLabels[0], el));
+    if (text) return text;
+  }
   if (id) {
     const forLabel = doc.querySelector(`label[for="${CSS.escape(id)}"]`);
     if (forLabel) {
@@ -74,12 +97,12 @@ function fromLabelElement(el: HTMLElement): string {
         .split(/\s+/)
         // Headless UI v1 labels its listbox button by the label *and* itself — its own text is the value.
         .filter((refId) => refId !== id)
-        .map((refId) => doc.getElementById(refId)?.textContent ?? "")
+        .map((refId) => (doc.getElementById(refId) ?? el.ownerDocument.getElementById(refId))?.textContent ?? "")
         .join(" "),
     );
     if (text) return text;
   }
-  return "";
+  return fromShadowHost(el);
 }
 
 /**

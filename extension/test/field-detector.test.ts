@@ -107,3 +107,34 @@ describe("detectSemanticField — prose labels are not field types", () => {
     expect(detectSemanticField(fieldWithLabel("f_b", "input", "City"))).toBe("city");
   });
 });
+
+describe("detectSemanticField — bug report 2026-12-03", () => {
+  function labelled(id: string, label: string, type = "text"): HTMLInputElement {
+    const l = document.createElement("label");
+    l.setAttribute("for", id);
+    l.textContent = label;
+    const el = document.createElement("input");
+    el.type = type;
+    el.id = id;
+    document.body.append(l, el);
+    return el;
+  }
+
+  it("'First Name and Surname' (Ashby) is the full name, not the first name", () => {
+    expect(detectSemanticField(labelled("fns", "First Name and Surname"))).toBe("fullName");
+    expect(detectSemanticField(labelled("fn", "First Name"))).toBe("firstName");
+    expect(detectSemanticField(labelled("sn", "Surname"))).toBe("lastName");
+  });
+
+  it("an employee's sign-in box beside the form gets no email (Teamtailor)", () => {
+    expect(detectSemanticField(labelled("emp", "Email address without domain"))).toBeNull();
+  });
+
+  it("a label inside a web component's shadow root is read (SmartRecruiters' spl-input)", () => {
+    const host = document.createElement("spl-input");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<label for="i7">First name</label><input id="i7" type="text">';
+    expect(detectSemanticField(root.querySelector("input")!)).toBe("firstName");
+  });
+});

@@ -14,13 +14,14 @@ export const FIELD_PATTERNS: Record<ProfileFieldKey, RegExp[]> = {
   salutation: [/salutation/i, /anrede(?!titel)/i, /^title$/i],
   pronouns: [/pronoun/i],
   gender: [/geschlecht/i, /\bgender\b/i],
-  firstName: [/first[\s_-]?name/i, /given[\s_-]?name/i, /vorname/i, /\bfname\b/i, /^first$/i],
+  // Not "First Name and Surname" (Ashby, bug report 2026-12-03): that asks for the full name.
+  firstName: [/first[\s_-]?name(?!\s*(?:and|&|\/|\+)\s*(?:sur|last|family)\s*name)/i, /given[\s_-]?name/i, /vorname(?!\s*(?:und|&|\/)\s*(?:nach|familien)name)/i, /\bfname\b/i, /^first$/i],
   // "First and last name" (Ashby) / "Vor- und Nachname" ask for the *full* name: the lookbehinds
   // keep lastName (tested before fullName) from claiming them.
   lastName: [
     /(?<!first\s*(?:and|&|\/|\+)\s*)last[\s_-]?name/i,
-    /family[\s_-]?name/i,
-    /surname/i,
+    /(?<!first[\s_-]?name\s*(?:and|&|\/|\+)\s*)family[\s_-]?name/i,
+    /(?<!first[\s_-]?name\s*(?:and|&|\/|\+)\s*)surname/i,
     /(?<!vor-?\s*(?:und|&|\/)\s*)nachname/i,
     /\blname\b/i,
     /^last$/i,
@@ -31,6 +32,7 @@ export const FIELD_PATTERNS: Record<ProfileFieldKey, RegExp[]> = {
     /your[\s_-]?name/i,
     /applicant[\s_-]?name/i,
     /first\s*(?:and|&|\/|\+)\s*last\s*name/i,
+    /first[\s_-]?name\s*(?:and|&|\/|\+)\s*(?:sur|last|family)\s*name/i,
     /vor-?\s*(?:und|&|\/)\s*nachname/i,
   ],
   email: [/e-?mail/i],
@@ -115,7 +117,9 @@ export const FIELD_VETO_PATTERNS: Partial<Record<ProfileFieldKey, RegExp[]>> = {
   // A job-alert / newsletter sign-up beside the form is no application e-mail (Factorial's "Jetzt
   // ähnliche Jobs per E-Mail erhalten", Workfully's "Join our newsletter"): filled, it subscribed the
   // applicant and the agent's self-check held the application over it.
-  email: [/newsletter|job[\s-]*alerts?|jobs? per e-?mail|ähnliche (jobs|stellen)|similar (jobs|roles|positions)|stellen-?alarm|job-?agent|subscribe|abonnier/i],
+  // Nor an employee's sign-in box beside it (Teamtailor's "Already working at …?": "Email address
+  // without domain" got the applicant's address with the company's domain glued on).
+  email: [/without (the )?domain|ohne domain|already (working|work) (at|for)|bereits (bei|mitarbeiter)|employee (log ?in|sign ?in|portal)|newsletter|job[\s-]*alerts?|jobs? per e-?mail|ähnliche (jobs|stellen)|similar (jobs|roles|positions)|stellen-?alarm|job-?agent|subscribe|abonnier/i],
 };
 
 /**

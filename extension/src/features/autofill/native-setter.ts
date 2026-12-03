@@ -204,6 +204,32 @@ export function typeSearchText(el: HTMLInputElement | HTMLTextAreaElement, value
   }
 }
 
+/**
+ * Empties a text field (or contenteditable) the way a user's select-all + delete would reach a
+ * controlled form: native setter, then input/change/blur. `fillElement` refuses an empty value on
+ * purpose (autofill must never blank a field); this is the explicit "clear it" action — the agent
+ * needs it when a wrong value sits in an optional field and fails the page's validation.
+ */
+export function clearElement(el: HTMLElement): boolean {
+  return withoutBlockingDialogs(() => {
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      el.focus?.();
+      setNativeInputValue(el, "");
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" }));
+      dispatchChangeEvents(el);
+      return el.value === "";
+    }
+    if (el.isContentEditable) {
+      el.focus();
+      el.textContent = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      dispatchChangeEvents(el);
+      return true;
+    }
+    return false;
+  });
+}
+
 /** Fills a single detected element and fires the events controlled forms rely on. */
 export function fillElement(el: HTMLElement, value: string): boolean {
   if (!value) return false;
