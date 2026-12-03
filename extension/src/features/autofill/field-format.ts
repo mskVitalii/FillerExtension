@@ -180,6 +180,80 @@ const MAX_GROUP_LEVELS = 6;
 /** A "phone row" is the field itself plus a couple of companions (dial code, extension) — not a whole section. */
 const MAX_GROUP_SIZE = 3;
 
+/** The parent element, stepping out of a shadow root to its host. */
+function composedParent(el: Element): HTMLElement | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot && root.host instanceof HTMLElement ? root.host : null;
+}
+
+/** `el` is `phoneEl` itself or one of the shadow hosts/ancestors it lives in (spl-input around the real <input>). */
+function wrapsComposed(el: HTMLElement, phoneEl: HTMLElement): boolean {
+  for (let node: HTMLElement | null = phoneEl; node; node = composedParent(node)) if (node === el) return true;
+  return false;
+}
+
+/** An option of a picker's (closed) list — its "+93" is one of many codes, not the one chosen. */
+const OPTION_LIKE_RE = /option|listbox|menu-?item|dropdown-?list|results/i;
+
+function insideOptionList(el: Element, stop: Element): boolean {
+  for (let node: Element | null = el; node && node !== stop; node = node.parentElement) {
+    if (node instanceof HTMLOptionElement || node.tagName === "DATALIST") return true;
+    const role = node.getAttribute("role");
+    if (role === "option" || role === "listbox") return true;
+    if (OPTION_LIKE_RE.test(`${node.tagName} ${String(node.getAttribute("class") ?? "")}`)) return true;
+    if (node.hasAttribute("hidden") || node.getAttribute("aria-hidden") === "true") return true;
+  }
+  return false;
+}
+
+const SHOWN_CODE_RE = /^\+\s?(\d{1,4})$/;
+
+/**
+ * The dial code a code picker shows as chosen ("49" for "+49"), or null: a <select>'s chosen option,
+ * a react-select's single value, an <input> holding "+49", or the leaf text "+49" anywhere in the
+ * widget (and its open shadow root) outside its list of options.
+ */
+export function shownDialCode(el: HTMLElement): string | null {
+  if (el instanceof HTMLSelectElement) {
+    const opt = el.selectedOptions[0];
+    if (!opt) return null;
+    const m = `${opt.textContent ?? ""} ${opt.value}`.match(/\+\s?(\d{1,4})\b/) ?? opt.value.trim().match(/^(?:00)?(\d{1,4})$/);
+    return m ? m[1] : null;
+  }
+  const combo = comboboxDialCodeValue(el);
+  if (combo) return combo.replace(/\D/g, "");
+  if (el instanceof HTMLInputElement) return el.value.trim().match(/^(?:\+|00)?\s?(\d{1,4})$/)?.[1] ?? null;
+  const roots: (HTMLElement | ShadowRoot)[] = [el];
+  if (el.shadowRoot) roots.push(el.shadowRoot);
+  for (const root of roots) {
+    for (const node of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
+      if (node.children.length > 0) continue;
+      const m = collapse(node.textContent ?? "").match(SHOWN_CODE_RE);
+      if (m && !insideOptionList(node, el)) return m[1];
+    }
+  }
+  return null;
+}
+
+const CUSTOM_PICKER_ATTRS = ["aria-label", "splarialabel", "arialabel", "label", "title", "name", "id", "placeholder"];
+const SELECT_LIKE_RE = /select|picker|dropdown|combo/i;
+
+/**
+ * A custom-element code picker in the phone's own row: labelled as a country/dial code
+ * (`splarialabel="Country code"`), or a select-like element showing a chosen "+49".
+ */
+function customDialCodeWidget(group: HTMLElement, phoneEl: HTMLElement): HTMLElement | null {
+  const custom = Array.from(group.querySelectorAll<HTMLElement>("*")).filter(
+    (el) => el.tagName.includes("-") && !wrapsComposed(el, phoneEl) && !insideOptionList(el, group),
+  );
+  const kind = (el: HTMLElement) => `${el.tagName} ${String(el.getAttribute("class") ?? "")}`;
+  const byLabel = custom.find(
+    (el) => SELECT_LIKE_RE.test(kind(el)) && DIAL_CODE_SIGNAL_RE.test(CUSTOM_PICKER_ATTRS.map((a) => el.getAttribute(a) ?? "").join(" ")),
+  );
+  return byLabel ?? custom.find((el) => SELECT_LIKE_RE.test(kind(el)) && shownDialCode(el) !== null) ?? null;
+}
+
 /**
  * A sibling field that takes the country calling code on its own — either
  * labelled as one, or a `<select>` whose options are mostly `+49` / `0049` /
@@ -193,12 +267,21 @@ const MAX_GROUP_SIZE = 3;
  * dial-code select).
  */
 export function findDialCodeField(phoneEl: HTMLElement): HTMLElement | null {
-  let node: HTMLElement | null = phoneEl.parentElement;
-  for (let level = 0; node && level < MAX_GROUP_LEVELS; level++, node = node.parentElement) {
+  let node: HTMLElement | null = composedParent(phoneEl);
+  for (let level = 0; node && level < MAX_GROUP_LEVELS; level++, node = composedParent(node)) {
     const candidates = Array.from(node.querySelectorAll("input, select")).filter(
       (el): el is HTMLElement => isFieldElement(el) && el !== phoneEl,
     );
-    if (candidates.length === 0 || candidates.length > MAX_GROUP_SIZE) continue;
+    if (candidates.length > MAX_GROUP_SIZE) continue;
+    if (candidates.length === 0) {
+      // A web-component phone widget (SmartRecruiters' spl-phone-field): the number's <input> sits in
+      // spl-input's shadow root and the code picker is a custom <spl-select splarialabel="Country code">
+      // showing "+49" — neither an <input> nor a <select>, so nothing below sees it.
+      const widget = customDialCodeWidget(node, phoneEl);
+      if (widget) return widget;
+      if (node.tagName === "FORM") break;
+      continue;
+    }
 
     const bySignal = candidates.find((el) => DIAL_CODE_SIGNAL_RE.test(signalText(el)));
     if (bySignal) return bySignal;
@@ -261,6 +344,8 @@ export function pickDialCodeOption(texts: string[], phone: ResolvedPhone): strin
 
 /** Fills a detected dial-code companion field. Returns whether it took. */
 export async function fillDialCodeField(el: HTMLElement, phone: ResolvedPhone): Promise<boolean> {
+  // Already on the number's code (the page's default, or an earlier fill): nothing to change.
+  if (shownDialCode(el) === phone.callingCode) return true;
   if (el.getAttribute("role") === "combobox") {
     const shown = comboboxDialCodeValue(el);
     if (shown === `+${phone.callingCode}` || shown === phone.callingCode) return true;
@@ -291,7 +376,13 @@ export async function fillDialCodeField(el: HTMLElement, phone: ResolvedPhone): 
  * international number, so the code is never lost.
  */
 export async function fillPhoneField(el: HTMLElement, fill: PhoneFill): Promise<boolean> {
-  if (fill.dialCodeField && !(await fillDialCodeField(fill.dialCodeField, fill.phone))) {
+  // The rule nothing overrides: once the picker beside the field shows the number's own code, the
+  // field never gets that code again — even when choosing it "failed".
+  if (
+    fill.dialCodeField &&
+    !(await fillDialCodeField(fill.dialCodeField, fill.phone)) &&
+    shownDialCode(fill.dialCodeField) !== fill.phone.callingCode
+  ) {
     const placeholder = el.getAttribute("placeholder") ?? "";
     return fillElement(el, /\s/.test(placeholder) ? fill.phone.international : fill.phone.e164);
   }
@@ -443,6 +534,30 @@ export function resolvePhoneFill(el: HTMLElement, raw: string, regionHint?: stri
     return { value: phone.significant, dialCodeField, phone };
   }
 
+  // No picker recognized, but the number's own "+49" is shown right beside the field (a flag button,
+  // a fixed prefix): the code is already given, so it isn't typed again.
+  if (dialCodeShownBeside(el) === phone.callingCode) return { value: phone.significant, dialCodeField: null, phone };
+
   const [shape] = phoneShapesFor(el, phone);
   return { value: renderShape(phone, shape), dialCodeField: null, phone };
+}
+
+const TEXT_INPUTS = "input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=submit]):not([type=button]), textarea";
+
+/**
+ * The dial code ("49") shown as a bare "+49" next to a phone field, within the field's own box —
+ * never past a wrapper that holds another text field — or null.
+ */
+export function dialCodeShownBeside(phoneEl: HTMLElement): string | null {
+  let node: HTMLElement | null = composedParent(phoneEl);
+  for (let depth = 0; node && depth < 4 && node !== phoneEl.ownerDocument.body; depth++, node = composedParent(node)) {
+    const group = node;
+    if (Array.from(group.querySelectorAll(TEXT_INPUTS)).some((x) => x !== phoneEl)) break;
+    for (const leaf of Array.from(group.querySelectorAll<HTMLElement>("*"))) {
+      if (leaf.children.length > 0 || wrapsComposed(leaf, phoneEl)) continue;
+      const m = collapse(leaf.textContent ?? "").match(SHOWN_CODE_RE);
+      if (m && !insideOptionList(leaf, group)) return m[1];
+    }
+  }
+  return null;
 }
