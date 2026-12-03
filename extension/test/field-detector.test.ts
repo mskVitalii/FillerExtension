@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectSemanticField } from "@/features/autofill/field-detector";
+import { fieldQuestionText } from "@/features/autofill/field-signal";
 
 /**
  * Reported live: a `name="cxsrec__e_mail_address__c"` text input labelled
@@ -136,5 +137,28 @@ describe("detectSemanticField — bug report 2026-12-03", () => {
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = '<label for="i7">First name</label><input id="i7" type="text">';
     expect(detectSemanticField(root.querySelector("input")!)).toBe("firstName");
+  });
+
+  // SmartRecruiters' screening questions (Scalable GmbH, 2026-12-03): the shadow's <label> holds only a
+  // <slot>; the question is the host's light DOM. Read as "", the agent asked about "an unlabeled field".
+  it("a shadow label's text is what its <slot> shows (SmartRecruiters' screening questions)", () => {
+    const host = document.createElement("spl-input");
+    host.innerHTML = '<span slot="label-content">Notice Period</span>';
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = '<label for="q1"><slot name="label-content"></slot></label><input id="q1" type="text">';
+    expect(fieldQuestionText(root.querySelector("input")!)).toBe("Notice Period");
+  });
+
+  it("a slot forwarded through a nested component still gives the question (spl-number-field → spl-input)", () => {
+    const outer = document.createElement("spl-number-field");
+    outer.innerHTML = '<span slot="label-content">What are your total yearly salary expectations? (p.a/EUR)</span>';
+    document.body.append(outer);
+    const outerRoot = outer.attachShadow({ mode: "open" });
+    outerRoot.innerHTML = '<spl-input><slot name="label-content" slot="label-content"></slot></spl-input>';
+    const inner = outerRoot.querySelector("spl-input")!;
+    const innerRoot = inner.attachShadow({ mode: "open" });
+    innerRoot.innerHTML = '<label for="q2"><slot name="label-content"></slot></label><input id="q2" type="number">';
+    expect(fieldQuestionText(innerRoot.querySelector("input")!)).toBe("What are your total yearly salary expectations? (p.a/EUR)");
   });
 });

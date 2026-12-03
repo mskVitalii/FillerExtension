@@ -44,8 +44,12 @@ const GENERIC_PLACEHOLDER_RE = /^(type|enter|write|your answer|answer here|start
 function textExcluding(node: Node, exclude: HTMLElement): string {
   if (node === exclude) return "";
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  // A label in a web component's shadow root holds only a <slot>; its text is the host's light DOM
+  // slotted there (SmartRecruiters' screening questions: `<spl-input><span slot="label-content">Notice
+  // Period</span></spl-input>`, the shadow's `<label for=…><slot name="label-content">`).
+  const assigned = node instanceof HTMLSlotElement ? node.assignedNodes({ flatten: true }) : [];
   let text = "";
-  node.childNodes.forEach((child) => {
+  (assigned.length ? assigned : Array.from(node.childNodes)).forEach((child) => {
     text += textExcluding(child, exclude);
   });
   return text;
