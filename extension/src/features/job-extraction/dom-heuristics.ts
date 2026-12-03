@@ -12,8 +12,16 @@ function mainContent(doc: Document): HTMLElement {
     doc.querySelector<HTMLElement>("article") ??
     doc.querySelector<HTMLElement>("main") ??
     doc.querySelector<HTMLElement>('[role="main"]') ??
-    doc.body
+    pageBody(doc)
   );
+}
+
+/**
+ * The body, or the root element on a page that has none yet: a document read mid-navigation or a
+ * frameset. `doc.body` alone was null there and the read threw "root is null" (FillerAgent job 20261128-776f83).
+ */
+function pageBody(doc: Document): HTMLElement {
+  return doc.body ?? (doc.documentElement as HTMLElement | null) ?? doc.createElement("body");
 }
 
 /** Below this, an `article`/`main` is a card or a stub, not the posting — read the whole body instead. */
@@ -26,8 +34,9 @@ const MIN_MAIN_TEXT = 500;
 export function pageMainText(doc: Document): string {
   const root = mainContent(doc);
   const text = root.innerText || root.textContent || "";
-  if (root === doc.body || text.trim().length >= MIN_MAIN_TEXT) return text;
-  return doc.body.innerText || doc.body.textContent || "";
+  const body = pageBody(doc);
+  if (root === body || text.trim().length >= MIN_MAIN_TEXT) return text;
+  return body.innerText || body.textContent || "";
 }
 
 function firstHeadingText(root: HTMLElement): string {
