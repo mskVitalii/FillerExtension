@@ -545,6 +545,7 @@ export const en = {
   "dev.none": "No snapshot for this posting yet — run Autofill or take one.",
   "dev.summary": "{fields} fields · {when} · {trigger}",
   "dev.triggerAutofill": "after Autofill",
+  "dev.triggerAgent": "by FillerAgent",
   "dev.triggerManual": "taken by hand",
   "dev.probed": "dropdowns opened",
   "dev.frames": "{count} frames",

@@ -75,7 +75,7 @@ import { cn } from "@/lib/utils";
 import { isEmailAddress } from "@/lib/email";
 import { AgentApplyButton } from "@/components/AgentApplyButton";
 import { AiErrorMessage } from "@/components/AiErrorMessage";
-import { DevFormSnapshotPanel } from "@/components/dev/FormSnapshotView";
+import { DevFormSnapshotPanel } from "@/components/dev/DevFormSnapshotPanel";
 import { useDevMode } from "@/features/dev-mode/use-dev-mode";
 import { saveFormSnapshot } from "@/features/dev-mode/snapshots";
 

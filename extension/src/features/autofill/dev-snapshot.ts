@@ -278,7 +278,8 @@ export async function buildFormSnapshot(options: {
   });
 
   return {
-    id: crypto.randomUUID(),
+    // `crypto.randomUUID` exists only in a secure context: an http:// form has none.
+    id: globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     at: new Date().toISOString(),
     url: location.href,
     title: document.title,

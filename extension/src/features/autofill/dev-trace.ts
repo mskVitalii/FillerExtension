@@ -64,6 +64,11 @@ export function stopTrace(): Map<HTMLElement, FieldTrace> {
   return out;
 }
 
+/** The run's trace so far, left running (FillerAgent keeps one trace per page for its whole run). */
+export function peekTrace(): Map<HTMLElement, FieldTrace> {
+  return traces ?? new Map();
+}
+
 export function tracing(): boolean {
   return traces !== null;
 }

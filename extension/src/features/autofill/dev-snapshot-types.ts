@@ -52,7 +52,8 @@ export interface FormSnapshot {
   at: string;
   url: string;
   title: string;
-  trigger: "autofill" | "manual";
+  /** "agent": saved by FillerAgent during a run (a step left, a submit, a stop). */
+  trigger: "autofill" | "manual" | "agent";
   /** Dropdowns were opened and scrolled to read every option. */
   probed: boolean;
   frames: string[];
@@ -73,4 +74,29 @@ export function mergeSnapshots(parts: FormSnapshot[], trigger: FormSnapshot["tri
     fields: parts.flatMap((p) => p.fields),
     truncatedHtml: parts.reduce((n, p) => n + p.truncatedHtml, 0),
   };
+}
+
+/** Fields the snapshot flags for a look: a list that may not have loaded every option, a fill that failed. */
+export function snapshotWarnings(snapshot: FormSnapshot): { lazyLists: number; failed: number; unclassified: number } {
+  let lazyLists = 0;
+  let failed = 0;
+  let unclassified = 0;
+  for (const f of snapshot.fields) {
+    if (listLooksPartial(f)) lazyLists++;
+    if (f.trace?.outcome === "failed") failed++;
+    if (f.trace?.outcome === "unclassified") unclassified++;
+  }
+  return { lazyLists, failed, unclassified };
+}
+
+/** A dropdown whose list declares more rows than it rendered, grew on scroll, or scrolls/loads with rows hidden. */
+export function listLooksPartial(field: SnapshotField): boolean {
+  const lists = [...(field.trace?.lists ?? []), ...(field.probe ? [field.probe] : [])];
+  return lists.some(
+    (l) =>
+      (l.setSize !== null && l.setSize > l.rows) ||
+      (l.afterScroll !== undefined && l.afterScroll.rows > l.rows) ||
+      l.loading ||
+      (l.scrollable && l.how !== "probe" && l.how !== "search"),
+  );
 }

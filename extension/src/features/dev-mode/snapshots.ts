@@ -52,27 +52,4 @@ export async function deleteFormSnapshot(appId: string): Promise<void> {
   await chrome.storage.local.remove(KEY_PREFIX + appId);
 }
 
-/** Fields the snapshot flags for a look: a list that may not have loaded every option, a fill that failed. */
-export function snapshotWarnings(snapshot: FormSnapshot): { lazyLists: number; failed: number; unclassified: number } {
-  let lazyLists = 0;
-  let failed = 0;
-  let unclassified = 0;
-  for (const f of snapshot.fields) {
-    if (listLooksPartial(f)) lazyLists++;
-    if (f.trace?.outcome === "failed") failed++;
-    if (f.trace?.outcome === "unclassified") unclassified++;
-  }
-  return { lazyLists, failed, unclassified };
-}
-
-/** A dropdown whose list declares more rows than it rendered, grew on scroll, or scrolls/loads with rows hidden. */
-export function listLooksPartial(field: FormSnapshot["fields"][number]): boolean {
-  const lists = [...(field.trace?.lists ?? []), ...(field.probe ? [field.probe] : [])];
-  return lists.some(
-    (l) =>
-      (l.setSize !== null && l.setSize > l.rows) ||
-      (l.afterScroll !== undefined && l.afterScroll.rows > l.rows) ||
-      l.loading ||
-      (l.scrollable && l.how !== "probe" && l.how !== "search"),
-  );
-}
+export { listLooksPartial, snapshotWarnings } from "@/features/autofill/dev-snapshot-types";

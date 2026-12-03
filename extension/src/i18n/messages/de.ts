@@ -547,6 +547,7 @@ export const de: Record<MessageKey, string> = {
   "dev.none": "Noch kein Schnappschuss für diese Stelle — automatisch ausfüllen oder jetzt erfassen.",
   "dev.summary": "{fields} Felder · {when} · {trigger}",
   "dev.triggerAutofill": "nach dem Ausfüllen",
+  "dev.triggerAgent": "von FillerAgent",
   "dev.triggerManual": "manuell erfasst",
   "dev.probed": "Listen geöffnet",
   "dev.frames": "{count} Frames",

@@ -1,81 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
-import { Bug, Download, Loader2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Download } from "lucide-react";
 import { useI18n } from "@/i18n/react";
-import type { Translate } from "@/i18n/core";
-import { Button } from "@/components/ui/button";
+import { translate, type Locale, type Translate } from "@/i18n/core";
 import { cn } from "@/lib/utils";
-import { sendMessage, type MessageOf } from "@/types/messages";
-import type { FormSnapshot, SnapshotField } from "@/features/autofill/dev-snapshot-types";
+import { listLooksPartial, snapshotWarnings, type FormSnapshot, type SnapshotField } from "@/features/autofill/dev-snapshot-types";
 import type { ListboxSeen } from "@/features/autofill/dev-trace";
-import { getFormSnapshot, listLooksPartial, saveFormSnapshot, snapshotWarnings } from "@/features/dev-mode/snapshots";
 
 /**
- * Main view's Developer-mode block: the latest form snapshot for this posting (one is saved after
- * every Autofill — `runAutofill`), and buttons to take one now, with or without opening dropdowns.
+ * Developer mode's form snapshot, read-only: no `chrome.*`, so FillerAgent's dashboard shows the
+ * same view for the snapshots its runs save (it passes its own `locale`).
  */
-export function DevFormSnapshotPanel({ tabId, jobUrl }: { tabId: number; jobUrl: string }) {
-  const { t } = useI18n();
-  const [snapshot, setSnapshot] = useState<FormSnapshot | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    const reload = () => void getFormSnapshot(jobUrl).then((s) => live && setSnapshot(s));
-    reload();
-    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area === "local" && "formSnapshotIndex" in changes) reload();
-    };
-    chrome.storage.onChanged.addListener(onChanged);
-    return () => {
-      live = false;
-      chrome.storage.onChanged.removeListener(onChanged);
-    };
-  }, [jobUrl]);
-
-  async function capture(probe: boolean) {
-    setBusy(true);
-    setFailed(false);
-    try {
-      const response = await sendMessage<MessageOf<"FORM_SNAPSHOT">>({ type: "SNAPSHOT_FORM", tabId, probe });
-      if (!response.snapshot) throw new Error("no snapshot");
-      setSnapshot(response.snapshot);
-      await saveFormSnapshot(jobUrl, response.snapshot);
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <details className="rounded-md border border-dashed border-amber-500/60 bg-amber-500/5 p-2 text-xs" open>
-      <summary className="flex cursor-pointer items-center gap-1.5 font-medium">
-        <Bug className="h-3.5 w-3.5 text-amber-600" />
-        {t("dev.title")}
-      </summary>
-      <div className="mt-2 flex flex-col gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void capture(false)}>
-            {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {t("dev.capture")}
-          </Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void capture(true)} title={t("dev.captureProbeHint")}>
-            {t("dev.captureProbe")}
-          </Button>
-        </div>
-        {failed && <p className="text-destructive">{t("dev.failed")}</p>}
-        {snapshot ? <FormSnapshotView snapshot={snapshot} /> : !busy && <p className="text-muted-foreground">{t("dev.none")}</p>}
-      </div>
-    </details>
-  );
-}
 
 type Filter = "all" | "problems" | "lists";
 
 /** One snapshot: summary, warnings, and every field with its preview, options and what Autofill did. */
-export function FormSnapshotView({ snapshot }: { snapshot: FormSnapshot }) {
-  const { t, locale } = useI18n();
+export function FormSnapshotView({ snapshot, locale: forced }: { snapshot: FormSnapshot; locale?: Locale }) {
+  const own = useI18n();
+  const locale = forced ?? own.locale;
+  const t: Translate = forced ? (key, vars) => translate(forced, key, vars) : own.t;
   const [filter, setFilter] = useState<Filter>("problems");
   const warnings = useMemo(() => snapshotWarnings(snapshot), [snapshot]);
   const fields = snapshot.fields.filter((f) =>
@@ -105,7 +47,7 @@ export function FormSnapshotView({ snapshot }: { snapshot: FormSnapshot }) {
           {t("dev.summary", {
             fields: snapshot.fields.length,
             when: new Date(snapshot.at).toLocaleString(locale),
-            trigger: t(snapshot.trigger === "autofill" ? "dev.triggerAutofill" : "dev.triggerManual"),
+            trigger: t(snapshot.trigger === "autofill" ? "dev.triggerAutofill" : snapshot.trigger === "agent" ? "dev.triggerAgent" : "dev.triggerManual"),
           })}
           {snapshot.probed && ` · ${t("dev.probed")}`}
           {snapshot.frames.length > 1 && ` · ${t("dev.frames", { count: snapshot.frames.length })}`}

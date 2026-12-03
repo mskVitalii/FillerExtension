@@ -547,6 +547,7 @@ export const ru: Record<MessageKey, string> = {
   "dev.none": "Для этой вакансии снимка пока нет — запустите автозаполнение или снимите вручную.",
   "dev.summary": "Полей: {fields} · {when} · {trigger}",
   "dev.triggerAutofill": "после автозаполнения",
+  "dev.triggerAgent": "агентом FillerAgent",
   "dev.triggerManual": "снят вручную",
   "dev.probed": "списки раскрывались",
   "dev.frames": "фреймов: {count}",
