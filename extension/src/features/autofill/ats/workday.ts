@@ -283,8 +283,19 @@ export async function fillPrompt(input: HTMLInputElement, candidates: string[], 
       pressKey(input, "Escape");
       continue;
     }
-    clickLikeUser(results[texts.indexOf(chosen)]);
-    return Boolean(await waitFor(() => pickBestOption(selectedPills(container), [chosen]), 1000));
+    // A multiselect row ("How did you hear about us?") reacts on its inner leaf node, not on the row:
+    // clicked on the row, "LinkedIn" stayed "Not Checked" and no pill came (GGW, job 20261124-…).
+    const row = results[texts.indexOf(chosen)];
+    const leaf = row.querySelector<HTMLElement>(`[${AID}="promptLeafNode"]`);
+    clickLikeUser(leaf?.querySelector<HTMLElement>("input[type='radio'], input[type='checkbox']") ?? leaf ?? row);
+    const took = () => pickBestOption(selectedPills(container), [chosen]) || leaf?.getAttribute("data-automation-checked") === "Checked";
+    if (await waitFor(took, 1000)) return true;
+    // Still not taken: the row is the list's active one — Enter selects it, as it does for a person.
+    if (leaf) {
+      pressKey(input, "Enter");
+      if (await waitFor(took, 1000)) return true;
+    }
+    return false;
   }
   return false;
 }

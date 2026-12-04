@@ -84,6 +84,17 @@ describe("Workday: My Information (captured live)", () => {
     }
   });
 
+  it("a multiselect row that only takes a click on its leaf node (\"How did you hear about us?\" → LinkedIn) gets its pill", async () => {
+    loadAtsFixture("workday/my-information.html");
+    const prompt = byId("phoneNumber--countryPhoneCode");
+    prompt.closest("[data-automation-id='multiSelectContainer']")!.querySelector("[data-automation-id='selectedItemList']")!.innerHTML = "";
+    prompt.setAttribute("data-fixture-options", "Jobbörse|LinkedIn|Xing");
+    prompt.setAttribute("data-fixture-leaf", "");
+    const { fillPromptAnswer } = await import("@/features/autofill/ats/workday");
+    expect(await fillPromptAnswer(prompt, "LinkedIn")).toBe(true);
+    expect(document.querySelector("[data-automation-id='selectedItem']")?.textContent).toBe("LinkedIn");
+  });
+
   it("reads a German 'Wert auswählen' dropdown as empty", () => {
     const btn = document.createElement("button");
     btn.setAttribute("aria-haspopup", "listbox");

@@ -1,4 +1,5 @@
 import { detectSemanticField } from "./field-detector";
+import { isSiteSearchOrAlertField } from "./site-search";
 import { cachedAiField } from "./ai-assist";
 import { queryFillableDeep } from "./engine";
 import { isGhostField } from "./dom-query";
@@ -89,6 +90,7 @@ const PAGE_CHROME_SELECTOR = 'header, footer, [role="banner"], [role="contentinf
 function isSiteSearchField(el: HTMLElement): boolean {
   if (el instanceof HTMLInputElement && el.type === "search") return true;
   if (el.closest(SEARCH_CONTAINER_SELECTOR) !== null) return true;
+  if (isSiteSearchOrAlertField(el)) return true;
   const chrome = el.closest(PAGE_CHROME_SELECTOR);
   if (!chrome) return false;
   const form = el.closest("form");

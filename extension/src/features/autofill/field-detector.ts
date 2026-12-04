@@ -1,4 +1,5 @@
 import type { ProfileFieldKey } from "@/types/profile";
+import { isSiteSearchOrAlertField } from "./site-search";
 import { CHOICE_ONLY_PATTERNS, FIELD_ORDER, FIELD_PATTERNS, FIELD_VETO_PATTERNS, OTHER_PERSON_RE } from "./semantic-fields";
 import { atsAdapterFor, atsFieldLabel } from "./ats";
 
@@ -179,6 +180,8 @@ function vetoed(field: ProfileFieldKey, parts: Signal[]): boolean {
  */
 export function detectSemanticField(el: FillableElement): ProfileFieldKey | null {
   // The ATS's own field naming beats a label guess (`ats/`): Personio's `location` is the city.
+  // The site's job search ("Wo?") or a job-alert box beside the posting: not the application.
+  if (isSiteSearchOrAlertField(el)) return null;
   const ats = atsAdapterFor(el);
   if (ats?.isIgnored?.(el)) return null;
   const mapped = ats?.mapField?.(el);
@@ -209,6 +212,7 @@ export function detectSemanticField(el: FillableElement): ProfileFieldKey | null
  * the custom-question path, which answers them.
  */
 export function isUnclassifiedField(el: FillableElement): boolean {
+  if (isSiteSearchOrAlertField(el)) return false;
   const ats = atsAdapterFor(el);
   if (ats?.isIgnored?.(el) || ats?.mapField?.(el) !== undefined) return false;
   const autocomplete = el.getAttribute("autocomplete")?.toLowerCase().trim();

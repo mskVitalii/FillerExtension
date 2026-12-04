@@ -114,8 +114,13 @@ function wireWorkdayPrompt(input: HTMLInputElement): void {
       const row = document.createElement("div");
       row.setAttribute("role", "option");
       row.setAttribute("data-automation-id", "menuItem");
-      row.innerHTML = `<div data-automation-id="promptOption">${text}</div>`;
-      row.addEventListener("click", () => {
+      // `data-fixture-leaf`: a multiselect row as Workday draws "How did you hear about us?" — only its
+      // inner leaf node (with its radio) takes the click, the row around it doesn't.
+      const leafy = input.hasAttribute("data-fixture-leaf");
+      row.innerHTML = leafy
+        ? `<div data-automation-id="promptLeafNode" data-automation-checked="Not Checked"><input type="radio" data-automation-id="radioBtn"><div data-automation-id="promptOption">${text}</div></div>`
+        : `<div data-automation-id="promptOption">${text}</div>`;
+      (leafy ? row.firstElementChild! : row).addEventListener("click", () => {
         let list = container.querySelector("[data-automation-id='selectedItemList']");
         if (!list) {
           list = document.createElement("ul");
