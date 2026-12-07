@@ -224,6 +224,23 @@ export interface TheirStackOutcome {
   credits: number;
 }
 
+/** Today's TheirStack budget: credits used and left, and when it resets (the next 00:00 UTC). */
+export interface TheirStackBudget {
+  budget: number;
+  used: number;
+  exhausted: boolean;
+  /** ISO time the budget resets. */
+  resetsAt: string;
+}
+
+/** Where today's budget stands — lets a UI disable TheirStack before a search is even tried. */
+export async function theirStackBudget(now = new Date()): Promise<TheirStackBudget> {
+  const state = await loadState();
+  const used = state.day === todayUtc(now) ? state.credits : 0;
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return { budget: DAILY_CREDIT_BUDGET, used, exhausted: used >= DAILY_CREDIT_BUDGET, resetsAt: reset.toISOString() };
+}
+
 /**
  * One request, within today's budget, for jobs not seen before. Errors say what TheirStack said
  * (401 bad key, 402 out of credits, 429 rate limit) and are thrown; the caller turns them into a warning.

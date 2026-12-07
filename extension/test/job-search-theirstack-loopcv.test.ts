@@ -8,6 +8,7 @@ import {
   searchCountryCode,
   searchTheirStackJobs,
   THEIRSTACK_URL,
+  theirStackBudget,
   type TheirStackResponse,
 } from "@/features/job-search/theirstack-provider";
 import { LOOPCV_BASE, loopLevel, loopLocation, mapLoopCvJob, searchLoopCvJobs, type LoopCvJob } from "@/features/job-search/loopcv-provider";
@@ -244,5 +245,15 @@ describe("Across sources", () => {
     expect(greenhouse[0]!.sourceIds).toEqual({ theirstack: "4810235799", loopcv: "6740f1a2b3c4d5e6f7a8b9c0" });
     expect(sourceLabel("theirstack")).toBe("TheirStack");
     expect(sourceLabel("loopcv")).toBe("LoopCV");
+  });
+});
+
+describe("TheirStack budget", () => {
+  it("says when today's budget is used up and when it resets; yesterday's spend doesn't count", async () => {
+    stubStorage({ theirstackState: { seen: [], day: "2026-11-24", credits: DAILY_CREDIT_BUDGET } });
+    expect(await theirStackBudget(NOW)).toEqual({ budget: DAILY_CREDIT_BUDGET, used: DAILY_CREDIT_BUDGET, exhausted: true, resetsAt: "2026-11-25T00:00:00.000Z" });
+    expect((await theirStackBudget(new Date("2026-11-25T00:00:01Z"))).exhausted).toBe(false);
+    stubStorage({ theirstackState: { seen: [], day: "2026-11-24", credits: 3 } });
+    expect(await theirStackBudget(NOW)).toMatchObject({ used: 3, exhausted: false });
   });
 });

@@ -10,7 +10,7 @@ vi.mock("@/features/openai/client", () => ({
 
 const { buildOpenAiSearchPrompt, searchOpenAiJobs, MAX_OPENAI_RESULTS, OPENAI_SEARCH_SHARDS } = await import("@/features/job-search/openai-provider");
 const { buildTavilyQuery, buildTavilyRequest, mergeTavilyHits, searchTavilyJobs, tavilyCountry, tavilyPlan, tavilyRounds, tavilyVariants, MAX_TAVILY_QUERIES, MAX_TAVILY_QUERY_LENGTH } = await import("@/features/job-search/tavily-provider");
-const { buildAdzunaUrl, searchAdzunaJobs, MAX_ADZUNA_REQUESTS } = await import("@/features/job-search/adzuna-provider");
+const { buildAdzunaUrl, searchAdzunaJobs, MAX_ADZUNA_REQUESTS, adzunaErrorMessage, ADZUNA_RETRY_DELAYS_MS } = await import("@/features/job-search/adzuna-provider");
 const { adzunaLocation } = await import("@/features/job-search/adzuna-country");
 const { gradesInTitle, titleFitsGrades } = await import("@/features/job-search/grades");
 const { extractJobListings } = await import("@/features/openai/extract-job-listings");
@@ -482,5 +482,68 @@ describe("searchTavilyJobs when the parse pass fails", () => {
     const { results, warnings } = await searchTavilyJobs(query({ provider: "tavily" }), "key", "");
     expect(results.map((r) => r.postedAt)).toEqual([recent.toISOString().slice(0, 10)]);
     expect(warnings).toEqual([expect.stringContaining("parse timed out")]);
+  });
+});
+
+describe("Adzuna errors", () => {
+  const html = `<!DOCTYPE html>\n<html>\n<!-- This file is managed by Chef -->\n<head><title>Uh oh, something isn't right</title></head><body>…</body></html>`;
+
+  it("never shows an HTML error page, only a short message per kind", () => {
+    expect(adzunaErrorMessage(503, html)).toBe("Adzuna is temporarily unavailable (503) — try again later");
+    expect(adzunaErrorMessage(401, html)).toMatch(/^Adzuna rejected the app ID \/ key \(401\)/);
+    expect(adzunaErrorMessage(429, "")).toMatch(/rate limit/);
+    expect(adzunaErrorMessage(400, JSON.stringify({ exception: "BAD_ARGUMENT", display: "Unknown country" }))).toBe("Adzuna didn't accept the search (400): Unknown country");
+    expect(adzunaErrorMessage(418, html)).toBe("Adzuna search failed (418)");
+  });
+
+  describe("searchAdzunaJobs while Adzuna is down", () => {
+    let status = 503;
+    let failures = Infinity;
+    const fetchMock = vi.fn(async () => {
+      if (failures-- > 0) return new Response(html, { status, headers: { "Content-Type": "text/html" } });
+      return new Response(JSON.stringify({ results: [{ title: "Dev", redirect_url: "https://adzuna/dev" }] }), { status: 200 });
+    });
+    beforeEach(() => {
+      vi.useFakeTimers();
+      fetchMock.mockClear();
+      vi.stubGlobal("fetch", fetchMock);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const creds = { appId: "i", appKey: "k" };
+
+    it("retries with backoff and gets through a short outage", async () => {
+      status = 503;
+      failures = 2;
+      const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "Germany", terms: ["dev"] }), creds, "");
+      await vi.runAllTimersAsync();
+      const { results, warnings } = await outcome;
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(results.map((r) => r.url)).toEqual(["https://adzuna/dev"]);
+      expect(warnings).toEqual([]);
+    });
+
+    it("stops after the retries with one short error instead of one HTML dump per term", async () => {
+      status = 503;
+      failures = Infinity;
+      const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "Germany", terms: ["a", "b", "c"] }), creds, "");
+      const caught = outcome.catch((err: unknown) => err);
+      await vi.runAllTimersAsync();
+      const err = (await caught) as Error;
+      expect(err.message).toBe("Adzuna is temporarily unavailable (503) — try again later");
+      expect(fetchMock).toHaveBeenCalledTimes(1 + ADZUNA_RETRY_DELAYS_MS.length);
+    });
+
+    it("doesn't retry a rejected key", async () => {
+      status = 401;
+      failures = Infinity;
+      const outcome = searchAdzunaJobs(query({ provider: "adzuna", where: "Germany", terms: ["a", "b"] }), creds, "");
+      const caught = outcome.catch((err: unknown) => err);
+      await vi.runAllTimersAsync();
+      expect(((await caught) as Error).message).toMatch(/\(401\)/);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

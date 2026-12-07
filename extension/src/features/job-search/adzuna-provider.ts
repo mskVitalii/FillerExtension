@@ -115,20 +115,95 @@ export function buildAdzunaUrl(
   return url.toString();
 }
 
-async function fetchAdzuna(url: string, signal?: AbortSignal): Promise<AdzunaResponse> {
-  const timeout = AbortSignal.timeout(ADZUNA_TIMEOUT_MS);
-  let res: Response;
+/** Waits between retries of a failed request (5xx, 429): Adzuna's outages are often a few seconds long. */
+export const ADZUNA_RETRY_DELAYS_MS = [1000, 3000];
+/** The longest `Retry-After` honoured; a longer one gives up at once instead of stalling the search. */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+/**
+ * A request Adzuna answered with an error. `message` is short and readable — never the response
+ * body itself (an outage answers with a whole HTML page); `fatal` means every other request of
+ * this search would fail the same way (down, bad key, rate limit), so the search stops asking.
+ */
+export class AdzunaError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly fatal: boolean,
+  ) {
+    super(message);
+    this.name = "AdzunaError";
+  }
+}
+
+/**
+ * A short message for an Adzuna error response. Adzuna's JSON errors carry `exception`/`display`
+ * text worth showing; an HTML page (its "Uh oh, something isn't right" outage page) or anything
+ * else is reduced to the status.
+ */
+export function adzunaErrorMessage(status: number, body: string): string {
+  const detail = adzunaErrorDetail(body);
+  const tail = detail ? `: ${detail}` : "";
+  if (status === 401 || status === 403) return `Adzuna rejected the app ID / key (${status}) — check them in Settings${tail}`;
+  if (status === 429) return `Adzuna's rate limit was hit (429) — try again in a minute`;
+  if (status >= 500) return `Adzuna is temporarily unavailable (${status}) — try again later`;
+  if (status === 400) return `Adzuna didn't accept the search (400)${tail}`;
+  return `Adzuna search failed (${status})${tail}`;
+}
+
+/** The readable part of an error body: JSON `display`/`exception`/`message`, or short plain text; never HTML. */
+function adzunaErrorDetail(body: string): string {
+  const text = body.trim();
+  if (!text || /^<|<html|<!doctype/i.test(text)) return "";
   try {
-    res = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-  } catch (err) {
-    if (timeout.aborted) throw new Error(`timed out after ${ADZUNA_TIMEOUT_MS / 1000} s`);
-    throw err;
+    const json = JSON.parse(text) as Record<string, unknown>;
+    const pick = [json.display, json.exception, json.message, json.error].find((v) => typeof v === "string" && v.trim());
+    return pick ? String(pick).trim().slice(0, 160) : "";
+  } catch {
+    return text.length <= 160 && !/[<>{}]/.test(text) ? text : "";
   }
-  if (!res.ok) {
+}
+
+function retryAfterMs(res: Response): number | null {
+  const raw = res.headers.get("retry-after");
+  if (!raw) return null;
+  const secs = Number(raw);
+  if (Number.isFinite(secs)) return secs * 1000;
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
+}
+
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep(ms);
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(timer), reject(signal.reason)), { once: true });
+  });
+}
+
+/** One request, retried with backoff (`ADZUNA_RETRY_DELAYS_MS`) while Adzuna answers 5xx or 429. */
+async function fetchAdzuna(url: string, signal?: AbortSignal): Promise<AdzunaResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(ADZUNA_TIMEOUT_MS);
+    let res: Response;
+    try {
+      res = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    } catch (err) {
+      if (timeout.aborted) throw new Error(`timed out after ${ADZUNA_TIMEOUT_MS / 1000} s`);
+      throw err;
+    }
+    if (res.ok) return (await res.json()) as AdzunaResponse;
+    const transient = res.status >= 500 || res.status === 429;
+    const wait = res.status === 429 ? (retryAfterMs(res) ?? ADZUNA_RETRY_DELAYS_MS[attempt]) : ADZUNA_RETRY_DELAYS_MS[attempt];
+    if (transient && wait !== undefined && wait <= MAX_RETRY_AFTER_MS && !signal?.aborted) {
+      await res.body?.cancel().catch(() => undefined);
+      await abortableSleep(wait, signal);
+      continue;
+    }
     const body = await res.text().catch(() => "");
-    throw new Error(`Adzuna search failed (${res.status}): ${body.slice(0, 300)}`);
+    throw new AdzunaError(res.status, adzunaErrorMessage(res.status, body), transient || res.status === 401 || res.status === 403);
   }
-  return (await res.json()) as AdzunaResponse;
 }
 
 async function searchOneTag(
@@ -206,6 +281,7 @@ export async function searchAdzunaJobs(
 
   let failed = 0;
   let firstError: unknown = null;
+  let succeeded = 0;
   for (let i = 0; i < tags.length; i++) {
     if (signal?.aborted) break;
     const tag = tags[i];
@@ -214,10 +290,18 @@ export async function searchAdzunaJobs(
       const fresh = jobs.filter((job) => !seen.has(job.url));
       for (const job of fresh) seen.add(job.url);
       merged.push(...fresh);
+      succeeded++;
       if (fresh.length > 0) onTagResults?.(fresh);
     } catch (err) {
       failed++;
       firstError ??= err;
+      // Adzuna down, the key rejected or the rate limit still hit after the retries: the other
+      // terms would fail the same way, so one line says it once instead of one per term.
+      if (err instanceof AdzunaError && err.fatal && (succeeded === 0 || err.status === 429 || err.status === 401 || err.status === 403)) {
+        if (succeeded === 0) throw err;
+        warnings.push(`${err.message} — ${tags.length - i} of ${tags.length} search terms weren't searched.`);
+        break;
+      }
       warnings.push(`"${tag}" — ${err instanceof Error ? err.message : "search failed"}`);
     }
     if (i < tags.length - 1) await sleep(REQUEST_GAP_MS);
