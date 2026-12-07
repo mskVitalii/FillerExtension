@@ -31,7 +31,7 @@ const value = (id: string) => (document.getElementById(id) as HTMLSelectElement 
 const DROPDOWNS = `
   <form>
     <label for="country">Country</label>
-    <select id="country"><option value="">Bitte wählen</option><option value="1">Republik Österreich</option><option value="2">Bundesrepublik Deutschland</option></select>
+    <select id="country"><option value="">Bitte wählen</option><option value="1">Republik Österreich</option><option value="2">BRD</option></select>
     <label for="city">City</label>
     <select id="city"><option value="">Bitte wählen</option><option value="1">Berlin / Berlin</option><option value="2">München / Bayern</option></select>
     <label for="salary">Expected salary</label>
@@ -39,7 +39,7 @@ const DROPDOWNS = `
   </form>`;
 
 const PICKS = {
-  Country: "Bundesrepublik Deutschland",
+  Country: "BRD",
   City: "München / Bayern",
   "Expected salary": "60 bis 70 TEUR",
 };
@@ -69,7 +69,7 @@ describe("AI fallback for dropdown options no offline matcher found", () => {
       ["City", "city", "Munich, Germany"],
       ["Expected salary", "expectedSalary", "65 000 €"],
     ]);
-    expect(picks[0].options).toContain("Bundesrepublik Deutschland");
+    expect(picks[0].options).toContain("BRD");
     expect([value("country"), value("city"), value("salary")]).toEqual(["2", "2", "2"]);
     expect(result.filled).toBe(3);
   });
@@ -139,14 +139,14 @@ describe("AI profile key for fields the detector couldn't classify", () => {
       <label for="ref">E-Mail des Empfehlungsgebers</label><input id="ref">
       <label for="why">Why do you want to work with us?</label><textarea id="why"></textarea>
       <label for="res">Wohnsitz</label>
-      <select id="res"><option value="">-</option><option value="1">Republik Österreich</option><option value="2">Bundesrepublik Deutschland</option></select>
+      <select id="res"><option value="">-</option><option value="1">Republik Österreich</option><option value="2">BRD</option></select>
     </form>`;
 
   it("asks only about short unclassified fields, fills the classified ones from the profile, then picks their options", async () => {
     document.body.innerHTML = FORM;
     const { decide, requests } = stubDecider({
       fields: { Rufnummer: "phone", Wohnsitz: "country" },
-      options: { Wohnsitz: "Bundesrepublik Deutschland" },
+      options: { Wohnsitz: "BRD" },
     });
     await autofillDocument(profile, { decideFields: decide });
 

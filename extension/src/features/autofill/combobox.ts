@@ -2,7 +2,7 @@ import { collapse } from "./field-signal";
 import { fillElement, typeSearchText } from "./native-setter";
 import { noteSeenOptions } from "./option-capture";
 import { describeListbox, scrollContainerOf, traceListbox, type ListboxSeen } from "./dev-trace";
-import { nameVariants } from "./country-names";
+import { countryOptionIndex, nameVariants } from "./country-names";
 
 /**
  * Shared react-select-style "flyout" combobox handling (spec_5 section A;
@@ -544,7 +544,9 @@ export function bestVariantMatch(texts: string[], variants: string[]): string | 
     const hit = bestTextMatch(texts, v);
     if (hit) return hit;
   }
-  return null;
+  // The country under a decorated or coded label: "🇩🇪 +49", "DE - Germany", "DEU".
+  const i = variants.length ? countryOptionIndex(texts, variants[0]) : -1;
+  return i >= 0 ? texts[i] : null;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { dateInputKindForType, coerceDateInputValue } from "@/lib/date-format";
+import { countryOptionIndex } from "./country-names";
 
 /**
  * Sets a value the way a real user typing would, so React/Vue/Angular
@@ -31,10 +32,22 @@ function setNativeSelectValue(el: HTMLSelectElement, value: string): boolean {
     (opt) =>
       opt.value.trim().toLowerCase() === normalized || opt.textContent?.trim().toLowerCase() === normalized,
   );
-  if (!option) return false;
+  // A country under another spelling: "Germany" for a list reading "Deutschland", "DE", "DEU" or "Germany (+49)".
+  const chosen = option ?? countryOption(el, value);
+  if (!chosen) return false;
   const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
-  descriptor?.set?.call(el, option.value);
+  descriptor?.set?.call(el, chosen.value);
   return true;
+}
+
+function countryOption(el: HTMLSelectElement, value: string): HTMLOptionElement | undefined {
+  const options = Array.from(el.options).filter((opt) => !opt.disabled);
+  const i = countryOptionIndex(
+    options.map((opt) => opt.textContent?.trim() ?? ""),
+    value,
+    options.map((opt) => opt.value),
+  );
+  return i >= 0 ? options[i] : undefined;
 }
 
 /**

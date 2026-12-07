@@ -126,3 +126,68 @@ export function nameVariants(answer: string): string[] {
   }
   return out;
 }
+
+/** ISO 3166 alpha-3 codes forms use as option values or labels ("DEU"), for the countries applicants mostly name. */
+const ALPHA3: Record<string, string> = {
+  DEU: "DE", AUT: "AT", CHE: "CH", FRA: "FR", GBR: "GB", USA: "US", RUS: "RU", UKR: "UA", BLR: "BY", POL: "PL",
+  NLD: "NL", BEL: "BE", LUX: "LU", ITA: "IT", ESP: "ES", PRT: "PT", CZE: "CZ", SVK: "SK", HUN: "HU", ROU: "RO",
+  BGR: "BG", GRC: "GR", TUR: "TR", SWE: "SE", NOR: "NO", DNK: "DK", FIN: "FI", IRL: "IE", KAZ: "KZ", GEO: "GE",
+  ARM: "AM", AZE: "AZ", UZB: "UZ", IND: "IN", CHN: "CN", CAN: "CA", AUS: "AU", ISR: "IL", SRB: "RS", HRV: "HR",
+  SVN: "SI", LTU: "LT", LVA: "LV", EST: "EE", MDA: "MD", BRA: "BR", MEX: "MX", JPN: "JP", KOR: "KR",
+};
+
+/** Codes that are also everyday words an option may consist of ("IN", "IT", "NO", "AT"…): never read as a code. */
+const AMBIGUOUS_CODE = /^(IN|IT|NO|AT|BE|DO|IS|ME|MY|TO|AM|AS|AN|OR|ON|SO|US|GO|HE|HI|LA|MA|PA)$/;
+
+/** The country one option (or answer) names: by any name or demonym, by its ISO code, or under
+ * decorations — "Germany (+49)", "🇩🇪 Deutschland +49", "DE - Germany", "Germany | DE". */
+export function countryOf(text: string, allowCode = true): string | null {
+  // A flag emoji is the country's code in regional-indicator letters (🇩🇪 = D E).
+  const flag = text.match(/([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/u);
+  const raw = text.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "").trim();
+  if (!raw && !flag) return null;
+  const direct = raw ? countryCode(raw) : null;
+  if (direct) return direct;
+  const code = raw.toUpperCase();
+  if (allowCode && /^[A-Z]{2}$/.test(code) && !AMBIGUOUS_CODE.test(code)) return index().namesOf.has(code) ? code : null;
+  if (allowCode && /^[A-Z]{3}$/.test(code) && ALPHA3[code]) return ALPHA3[code];
+  const stripped = raw.replace(/\([^)]*\)|\[[^\]]*\]|\+\s?\d{1,4}\b|\b00\d{1,4}\b/g, " ").replace(/\s+/g, " ").trim();
+  if (stripped && stripped !== raw) {
+    const hit = countryCode(stripped);
+    if (hit) return hit;
+  }
+  const parts = stripped.split(/\s+[-–—|/,]\s+|\s*[|/,]\s*/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    for (const p of parts) {
+      const hit = countryOf(p, allowCode && /^[A-Z]{2,3}$/.test(p));
+      if (hit) return hit;
+    }
+  }
+  if (flag) {
+    const code = [flag[1], flag[2]].map((c) => String.fromCharCode(c.codePointAt(0)! - 0x1f1e6 + 65)).join("");
+    if (index().namesOf.has(code)) return code;
+  }
+  return null;
+}
+
+/**
+ * The index of the option naming the same country as `wanted` ("Germany" → "Deutschland", "DE",
+ * "DEU", "Germany (+49)", "Bundesrepublik Deutschland"), or -1 when `wanted` names no country or no
+ * option names it. `values` (a native select's option values) are tried after the texts.
+ */
+export function countryOptionIndex(texts: string[], wanted: string, values: string[] = []): number {
+  let want: string | null;
+  try {
+    want = countryOf(wanted);
+  } catch {
+    return -1;
+  }
+  if (!want) return -1;
+  try {
+    const i = texts.findIndex((t) => countryOf(t) === want);
+    if (i >= 0) return i;
+    return values.findIndex((v) => countryOf(v) === want);
+  } catch {
+    return -1;
+  }
+}
