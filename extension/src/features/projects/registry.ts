@@ -146,7 +146,7 @@ export function baseStorageKey(key: string): string {
 
 /** Drive files every project shares: the applications (listed by the `applications/` name) and their documents, and the registry. */
 export function isGlobalDriveName(name: string): boolean {
-  return name === "projects.json" || name.startsWith("applications/") || name.startsWith("jobPosting/") || name.startsWith("adaptedCv/") || name.startsWith("projects/");
+  return name === "projects.json" || name.startsWith("applications/") || name.startsWith("jobPosting/") || name.startsWith("adaptedCv/") || name.startsWith("interviewPrep/") || name.startsWith("projects/");
 }
 
 /** The Drive name of `name` in `projectId`: Default keeps the root name, others `projects/<id>/<name>`. */

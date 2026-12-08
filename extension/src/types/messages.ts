@@ -3,6 +3,7 @@ import type { Job, JobBrief, JobKeyword, JobLanguageInfo } from "./job";
 import type { CvMeta, FaqEntry, Profile } from "./profile";
 import type { CvChoice } from "@/features/cv-selection/select";
 import type { CvTemplate, CvValueSuggestion } from "./cv-template";
+import type { InterviewPrep } from "./interview-prep";
 import type { JobSearchProvider, JobSearchQuery, JobSearchResult, JobSearchStageTiming } from "./job-search";
 import type { SlopFinding } from "@/features/cover-letter/slop-detector";
 import type { CustomQuestion } from "@/features/autofill/custom-questions";
@@ -94,6 +95,9 @@ export type RuntimeMessage =
   | { type: "REVISE_COVER_LETTER_RESULT"; content: string }
   | { type: "TRANSLATE_COVER_LETTER"; content: string; targetLanguage: string }
   | { type: "TRANSLATE_COVER_LETTER_RESULT"; content: string }
+  /** Interview prep tab: web research + brief for `job`, written in `locale`. The background saves it and tracks the run (`InterviewPrepRun`). */
+  | { type: "PREPARE_INTERVIEW"; job: Job; locale: string }
+  | { type: "INTERVIEW_PREP_RESULT"; prep: InterviewPrep }
   | { type: "GENERATE_OUTREACH_MESSAGE"; tabId: number; job: Job; contact: string; postingLanguage?: string }
   | { type: "OUTREACH_MESSAGE_RESULT"; subject: string | null; body: string }
   | { type: "REVISE_OUTREACH_MESSAGE"; job: Job; subject: string | null; body: string; instructions: string }

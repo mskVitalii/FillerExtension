@@ -5,6 +5,7 @@ import { applicationIdForUrl } from "./id";
 import { formatJobPosting, jobPostingFileName } from "./job-posting";
 import { DEFAULT_PROJECT_ID, projectOf } from "@/features/projects/registry";
 import { currentProjectId } from "@/features/projects/scope";
+import { deleteInterviewPrep } from "@/features/interview-prep/repository";
 
 function fileName(id: string): string {
   return `applications/${id}.json`;
@@ -206,11 +207,12 @@ export async function markJobApplied(job: Job, startedAt: string | undefined): P
   });
 }
 
-/** Removes a saved application record from Drive — the "delete" action on an Applications list row — along with its adapted CV and posting copy. */
+/** Removes a saved application record from Drive — the "delete" action on an Applications list row — along with its adapted CV, posting copy and interview preparation. */
 export async function deleteApplication(id: string): Promise<void> {
   await updateApplication(id, async () => {
     await drive.deleteFile(adaptedCvDriveName(id)).catch(() => undefined);
     await drive.deleteFile(jobPostingDriveName(id)).catch(() => undefined);
+    await deleteInterviewPrep(id).catch(() => undefined);
     await drive.deleteFile(fileName(id));
   });
 }

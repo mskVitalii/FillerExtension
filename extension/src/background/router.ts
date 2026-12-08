@@ -24,6 +24,8 @@ import { analyzeJobBrief } from "@/features/openai/analyze-job-brief";
 import { getCachedBrief, saveBrief } from "@/features/job-extraction/analysis-cache";
 import { chooseCvWithAi } from "@/features/openai/choose-cv";
 import { suggestCvValues } from "@/features/openai/suggest-cv-values";
+import { prepareInterview } from "@/features/openai/interview-prep";
+import { interviewPrepId, saveInterviewPrep, setInterviewPrepRun } from "@/features/interview-prep/repository";
 import { ensureContentScript, findBlockedFrameOrigins } from "./inject-content-script";
 import { setCoverLetterRun } from "@/features/storage/session";
 import { addCollectedLinkedInJobs, getCollectedLinkedInJobs, sanitizeIncoming } from "@/features/linkedin-collector/store";
@@ -136,6 +138,7 @@ const PROJECT_BOUND = new Set<RuntimeMessage["type"]>([
   "SUGGEST_SEARCH_QUERY",
   "SUGGEST_CV_VALUES",
   "CHOOSE_CV",
+  "PREPARE_INTERVIEW",
 ]);
 
 async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | undefined> {
@@ -615,6 +618,29 @@ async function handleMessage(message: RuntimeMessage): Promise<RuntimeMessage | 
       const { tavilyApiKey } = await getJobSearchCredentials();
       const candidates = await findEmployerPosting(message, tavilyApiKey);
       return { type: "EMPLOYER_POSTING_CANDIDATES", candidates };
+    }
+
+    case "PREPARE_INTERVIEW": {
+      // Runs here, not in the panel: Chrome may unload a hidden panel mid-research. The run's
+      // progress and the result are stored, so a panel that comes back picks either up.
+      const id = await interviewPrepId(message.job);
+      const startedAt = Date.now();
+      await setInterviewPrepRun(id, { status: "running", stage: "research", startedAt });
+      try {
+        const prep = await prepareInterview({
+          id,
+          job: message.job,
+          locale: message.locale,
+          onStage: (stage) => void setInterviewPrepRun(id, { status: "running", stage, startedAt }),
+        });
+        await saveInterviewPrep(prep);
+        await setInterviewPrepRun(id, { status: "done", stage: "analysis", startedAt });
+        return { type: "INTERVIEW_PREP_RESULT", prep };
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        await setInterviewPrepRun(id, { status: "error", stage: "analysis", startedAt, error });
+        throw err;
+      }
     }
 
     case "SUGGEST_CV_VALUES": {

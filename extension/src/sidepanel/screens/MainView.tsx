@@ -4,7 +4,7 @@ import { projectOf } from "@/features/projects/registry";
 import { currentProjectId } from "@/features/projects/scope";
 import { ProjectSwitcher } from "@/components/ProjectSwitcher";
 import { PICKER_GRADIENT } from "@/lib/brand-gradient";
-import { CheckCircle2, Download, Eye, FileText, FileUser, GripVertical, ListChecks, Loader2, Mail, Paperclip, Pencil, RotateCcw, Search, Settings } from "lucide-react";
+import { CheckCircle2, Download, Eye, FileText, FileUser, GraduationCap, GripVertical, ListChecks, Loader2, Mail, Paperclip, Pencil, RotateCcw, Search, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
@@ -114,6 +114,8 @@ interface MainViewProps {
   onOpenApplications: () => void;
   onOpenJobSearch: () => void;
   onOpenCvAdapt: () => void;
+  /** Interview prep tab, for this posting. */
+  onOpenInterviewPrep: (job: Job) => void;
   onRequestApiKey: () => void;
   onRequestGoogleConnect: () => void;
   /** The posting's CV was picked automatically or by hand here — it becomes the active CV. */
@@ -152,6 +154,7 @@ export function MainView({
   onOpenApplications,
   onOpenJobSearch,
   onOpenCvAdapt,
+  onOpenInterviewPrep,
   onRequestApiKey,
   onRequestGoogleConnect,
   onCvChange,
@@ -1790,6 +1793,9 @@ export function MainView({
               <IconButton onClick={onOpenCvAdapt} label={t("nav.adaptCv")}>
                 <FileUser />
               </IconButton>
+              <IconButton onClick={() => onOpenInterviewPrep(job)} label={t("nav.interviewPrep")}>
+                <GraduationCap />
+              </IconButton>
               <IconButton onClick={onOpenApplications} label={t("nav.applications")}>
                 <ListChecks />
               </IconButton>
@@ -2081,6 +2087,16 @@ export function MainView({
           title={lockedTitle}
           onMark={() => void handleMarkApplied()}
         />
+      )}
+
+      {setupComplete && (job.position || job.company) && (
+        <button
+          onClick={() => onOpenInterviewPrep(job)}
+          className="flex w-fit items-center gap-1.5 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          <GraduationCap className="h-3.5 w-3.5" />
+          {t("main.interviewPrep")}
+        </button>
       )}
 
       {/* `display: contents` keeps the layout as if the fieldset weren't there; `disabled` still

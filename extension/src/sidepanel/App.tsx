@@ -4,6 +4,8 @@ import { ApiKeyStep } from "./screens/ApiKeyStep";
 import { ApplicationsList } from "./screens/ApplicationsList";
 import { ConnectGoogleStep } from "./screens/ConnectGoogleStep";
 import { CvAdaptPanel } from "./screens/CvAdaptPanel";
+import { InterviewPrepPanel } from "./screens/InterviewPrepPanel";
+import type { Job } from "@/types/job";
 import { JobSearchPanel } from "./screens/JobSearchPanel";
 import { MainView } from "./screens/MainView";
 import { SettingsPanel } from "./screens/SettingsPanel";
@@ -37,7 +39,7 @@ import {
   type Profile,
 } from "@/types/profile";
 
-type Step = "loading" | "api-key" | "connect-google" | "main" | "settings" | "applications" | "job-search" | "cv-adapt";
+type Step = "loading" | "api-key" | "connect-google" | "main" | "settings" | "applications" | "job-search" | "cv-adapt" | "interview-prep";
 
 /** Top-level router mirroring the first-run → main-workflow flow (spec section 2). */
 export function App() {
@@ -51,6 +53,8 @@ export function App() {
   const [generationRules, setGenerationRules] = useState("");
   const [outreachRules, setOutreachRules] = useState("");
   const [hasApiKey, setHasApiKey] = useState(false);
+  /** The posting the Interview prep screen is open for (from the main view or an application), and where Back returns. */
+  const [prepTarget, setPrepTarget] = useState<{ job: Job; from: Step } | null>(null);
   const [googleConnected, setGoogleConnected] = useState(false);
   const activeTab = useActiveTab();
   const visitedTabs = useVisitedTabs(activeTab);
@@ -181,8 +185,24 @@ export function App() {
     );
   }
 
+  const openInterviewPrep = (job: Job, from: Step) => {
+    setPrepTarget({ job, from });
+    setStep("interview-prep");
+  };
+
   if (step === "applications") {
-    screen = <ApplicationsList onBack={() => setStep("main")} />;
+    screen = <ApplicationsList onBack={() => setStep("main")} onOpenInterviewPrep={(job) => openInterviewPrep(job, "applications")} />;
+  }
+
+  if (step === "interview-prep" && prepTarget) {
+    screen = (
+      <InterviewPrepPanel
+        job={prepTarget.job}
+        hasApiKey={hasApiKey}
+        onBack={() => setStep(prepTarget.from)}
+        onRequestApiKey={() => setStep("api-key")}
+      />
+    );
   }
 
   if (step === "job-search") {
@@ -274,6 +294,7 @@ export function App() {
               onOpenApplications={() => setStep("applications")}
               onOpenJobSearch={() => setStep("job-search")}
               onOpenCvAdapt={() => setStep("cv-adapt")}
+              onOpenInterviewPrep={(job) => openInterviewPrep(job, "main")}
               onRequestApiKey={() => setStep("api-key")}
               onRequestGoogleConnect={() => setStep("connect-google")}
               onCvChange={setCvMeta}

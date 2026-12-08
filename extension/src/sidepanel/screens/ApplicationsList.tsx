@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useI18n, useT } from "@/i18n/react";
-import { ArrowLeft, Bug, Download, ExternalLink, Eye, Loader2, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Bug, Download, ExternalLink, Eye, GraduationCap, Loader2, Search, Trash2 } from "lucide-react";
+import type { Job } from "@/types/job";
 import { SubmissionsTimeline } from "@/components/charts/SubmissionsTimeline";
 import { DayTimeline } from "@/components/charts/DayTimeline";
+import { OutcomesChart } from "@/components/charts/OutcomesChart";
 import { FillStatsPanel } from "@/components/FillStatsPanel";
 import { formatDuration } from "@/features/applications/day-timeline";
 import { Card, CardContent } from "@/components/ui/card";
@@ -35,6 +37,8 @@ const EMPTY_STATS: SubmissionStats = { total: 0, lastWindow: 0, avgPerDay: 0, by
 
 interface ApplicationsListProps {
   onBack: () => void;
+  /** Interview prep tab for one saved application's posting. */
+  onOpenInterviewPrep: (job: Job) => void;
 }
 
 /** One row in the combined list below the chart — every URL ever activated, joined with its saved Application when one exists. */
@@ -120,7 +124,7 @@ function FileChip({
  * saved application also carries its files — the posting itself, and the
  * cover letter and adapted CV sent for it — each previewable/downloadable in place.
  */
-export function ApplicationsList({ onBack }: ApplicationsListProps) {
+export function ApplicationsList({ onBack, onOpenInterviewPrep }: ApplicationsListProps) {
   const { t, locale } = useI18n();
   const [applications, setApplications] = useState<Application[]>([]);
   const [activations, setActivations] = useState<UrlActivation[]>([]);
@@ -131,7 +135,7 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
   const [deletingUrl, setDeletingUrl] = useState<string | null>(null);
   /** `${application id}:${"posting" | "letter" | "cv"}` of the file currently being fetched/rendered. */
   const [busyFile, setBusyFile] = useState<string | null>(null);
-  const [chartTab, setChartTab] = useState<"volume" | "time" | "fill">("volume");
+  const [chartTab, setChartTab] = useState<"volume" | "outcomes" | "time" | "fill">("volume");
   /** The current project's applications and statistics, or every project's. */
   const [allProjects, setAllProjects] = useState(false);
   const [hasProjects, setHasProjects] = useState(false);
@@ -275,7 +279,7 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
             </span>
           </div>
           <div className="flex gap-1 border-b border-border text-xs">
-            {(["volume", "time", "fill"] as const).map((tab) => (
+            {(["volume", "outcomes", "time", "fill"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setChartTab(tab)}
@@ -284,11 +288,11 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
                   chartTab === tab ? "border-primary font-medium" : "border-transparent text-muted-foreground",
                 )}
               >
-                {tab === "volume" ? t("apps.tabVolume") : tab === "time" ? t("apps.tabTime") : t("apps.tabFill")}
+                {tab === "volume" ? t("apps.tabVolume") : tab === "outcomes" ? t("apps.tabOutcomes") : tab === "time" ? t("apps.tabTime") : t("apps.tabFill")}
               </button>
             ))}
           </div>
-          {chartTab === "volume" ? <SubmissionsTimeline series={stats.series} /> : chartTab === "time" ? <DayTimeline applications={applications} /> : <FillStatsPanel />}
+          {chartTab === "volume" ? <SubmissionsTimeline series={stats.series} /> : chartTab === "outcomes" ? <OutcomesChart applications={applications} /> : chartTab === "time" ? <DayTimeline applications={applications} /> : <FillStatsPanel />}
         </div>
       )}
 
@@ -376,6 +380,15 @@ export function ApplicationsList({ onBack }: ApplicationsListProps) {
                       onAction={(action) => handleAdaptedCv(row.application!, row.application!.adaptedCv!, action)}
                     />
                   )}
+                  <button
+                    onClick={() => onOpenInterviewPrep(row.application!.job)}
+                    className={cn(
+                      "flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs hover:bg-muted",
+                      row.application.status === "interview" ? "border-primary/50 text-primary" : "border-border",
+                    )}
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" /> {t("apps.interviewPrep")}
+                  </button>
                 </div>
               )}
               {devMode && snapshotEntryFor(row) && (
