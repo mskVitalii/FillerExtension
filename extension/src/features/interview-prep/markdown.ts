@@ -1,4 +1,5 @@
 import type { InterviewPrep } from "@/types/interview-prep";
+import type { Translate } from "@/i18n/core";
 
 /** Section titles in the brief's own language, so the exported file reads like the tab. */
 export interface InterviewPrepLabels {
@@ -69,4 +70,29 @@ export function formatInterviewPrep(prep: InterviewPrep, l: InterviewPrepLabels)
 export function interviewPrepFileName(prep: Pick<InterviewPrep, "company" | "position">): string {
   const name = [prep.company, prep.position].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, " ").trim();
   return `Interview prep${name ? ` - ${name}` : ""}.md`;
+}
+
+/** Section titles for the Markdown export, in the UI language. */
+export function prepLabels(t: Translate): InterviewPrepLabels {
+  return {
+    motivation: t("prep.motivation"),
+    pitch: t("prep.pitch"),
+    portfolio: t("prep.portfolio"),
+    company: t("prep.company"),
+    mission: t("prep.mission"),
+    problems: t("prep.problems"),
+    products: t("prep.products"),
+    facts: t("prep.facts"),
+    culture: t("prep.culture"),
+    techStack: t("prep.techStack"),
+    keyTopics: t("prep.keyTopics"),
+    prepare: t("prep.prepare"),
+    questions: t("prep.questions"),
+    yourExperience: t("prep.yourExperience"),
+    gap: t("prep.gap"),
+    behavioral: t("prep.behavioral"),
+    questionsToAsk: t("prep.questionsToAsk"),
+    sources: t("prep.sources"),
+    research: t("prep.research"),
+  };
 }

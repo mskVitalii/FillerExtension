@@ -164,16 +164,44 @@ questionsToAsk: 5-7 sharp questions the candidate can ask the interviewers, buil
 (product direction, the team's problems, the stack, how the role is measured) — not ones the
 company's site already answers.
 
-sources: the research sources actually used, as {title, url}; only URLs from the research notes.`;
+sources: the research sources actually used, as {title, url}; only URLs from the research notes.
+
+INVITATION: when "invitation" is given, it is the company's email inviting the candidate to the
+interview. Use what it says (the stage, the format — a call, a technical interview, a test task,
+an on-site —, who the interviewers are, what to prepare) to focus the topics and questions.`;
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", de: "German", ru: "Russian" };
+
+/** The applicant as the brief sees them; absent = the extension's own (`getApplicantContext`). */
+export interface InterviewApplicant {
+  name: string;
+  website: string;
+  github: string;
+  cvText: string;
+  personalLegend: string;
+}
 
 export interface InterviewPrepInput {
   id: string;
   job: Job;
-  /** UI locale the brief is written in. */
+  /** UI locale the brief is written in ("en"/"de"/"ru"). */
   locale: string;
+  /** The FillerAgent app passes its own project's profile, the CV the application used and the legend. */
+  applicant?: InterviewApplicant;
+  /** The interview invitation email, when there is one (FillerAgent's mail scan found it). */
+  invitation?: string;
   onStage?: (stage: InterviewPrepRun["stage"]) => void;
+}
+
+async function extensionApplicant(): Promise<InterviewApplicant> {
+  const context = await getApplicantContext();
+  return {
+    name: context.profile.fullName,
+    website: context.profile.website,
+    github: context.profile.github,
+    cvText: context.cvText,
+    personalLegend: context.personalLegend,
+  };
 }
 
 /**
@@ -182,7 +210,7 @@ export interface InterviewPrepInput {
  * those notes, the posting and the applicant's CV / Personal Legend into the brief. The second
  * runs on the cover-letter model: the motivation pitch is text the user will say in an interview.
  */
-export async function prepareInterview({ id, job, locale, onStage }: InterviewPrepInput): Promise<InterviewPrep> {
+export async function prepareInterview({ id, job, locale, applicant, invitation, onStage }: InterviewPrepInput): Promise<InterviewPrep> {
   onStage?.("research");
   let research = "";
   try {
@@ -196,17 +224,18 @@ export async function prepareInterview({ id, job, locale, onStage }: InterviewPr
   }
 
   onStage?.("analysis");
-  const context = await getApplicantContext();
+  const candidate = applicant ?? (await extensionApplicant());
   const language = LANGUAGE_NAMES[locale] ?? "English";
   const userPrompt = JSON.stringify(
     {
       candidate: {
-        profile: { name: context.profile.fullName, website: context.profile.website, github: context.profile.github },
-        cvText: context.cvText,
-        personalLegend: context.personalLegend,
+        profile: { name: candidate.name, website: candidate.website, github: candidate.github },
+        cvText: candidate.cvText,
+        personalLegend: candidate.personalLegend,
       },
       posting: JSON.parse(postingText(job)) as unknown,
       research,
+      ...(invitation?.trim() ? { invitation: invitation.trim().slice(0, 6000) } : {}),
     },
     null,
     2,
