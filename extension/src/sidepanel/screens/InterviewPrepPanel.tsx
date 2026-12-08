@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Download, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowLeft, Loader2, Sparkles } from "lucide-react";
 import { useI18n } from "@/i18n/react";
 import { Button } from "@/components/ui/button";
 import { AiErrorMessage } from "@/components/AiErrorMessage";
@@ -12,9 +12,7 @@ import {
   interviewPrepId,
   watchInterviewPrepRun,
 } from "@/features/interview-prep/repository";
-import { formatInterviewPrep, interviewPrepFileName, prepLabels } from "@/features/interview-prep/markdown";
 import { PrepView } from "@/components/interview-prep/PrepView";
-import { downloadFile } from "@/features/pdf/export";
 
 interface InterviewPrepPanelProps {
   /** The posting to prepare for: the one open in the main view, or a saved application's. */
@@ -99,12 +97,6 @@ export function InterviewPrepPanel({ job: sourceJob, hasApiKey, onBack, onReques
     }
   }
 
-  async function handleDownload() {
-    if (!prep) return;
-    const markdown = formatInterviewPrep(prep, prepLabels(t));
-    await downloadFile(new File([markdown], interviewPrepFileName(prep), { type: "text/markdown" }));
-  }
-
   const running = isLive(run);
 
   return (
@@ -128,25 +120,20 @@ export function InterviewPrepPanel({ job: sourceJob, hasApiKey, onBack, onReques
             <p className="truncate text-xs text-muted-foreground">{job.company || "—"}</p>
           </div>
           {!prep && !running && <p className="text-xs text-muted-foreground">{t("prep.intro")}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void handlePrepare()} disabled={running}>
-              {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : prep ? <RefreshCw className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {prep ? t("prep.regenerate") : t("prep.start")}
+          {!prep && (
+            <Button size="sm" className="w-fit" onClick={() => void handlePrepare()} disabled={running}>
+              {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {t("prep.start")}
             </Button>
-            {prep && (
-              <Button size="sm" variant="outline" onClick={() => void handleDownload()}>
-                <Download className="h-3.5 w-3.5" /> {t("prep.download")}
-              </Button>
-            )}
-            {prep && !running && (
-              <span className="text-xs text-muted-foreground">
-                {t("prep.generatedAt", { date: new Date(prep.generatedAt).toLocaleDateString(locale) })}
-              </span>
-            )}
-          </div>
+          )}
+          {prep && !running && (
+            <span className="text-xs text-muted-foreground">
+              {t("prep.generatedAt", { date: new Date(prep.generatedAt).toLocaleDateString(locale) })}
+            </span>
+          )}
           {running && (
             <p role="status" className="text-xs text-muted-foreground">
-              {run?.stage === "analysis" ? t("prep.stageAnalysis") : t("prep.stageResearch")}
+              {run?.stage === "analysis" ? t("prep.stageAnalysis") : run?.stage === "site" ? t("prep.stageSite") : t("prep.stageResearch")}
             </p>
           )}
           {error && <AiErrorMessage text={error} />}
