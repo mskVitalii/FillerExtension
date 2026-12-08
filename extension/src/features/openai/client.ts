@@ -377,6 +377,8 @@ export interface WebSearchStreamOptions {
   /** Longest gap with no streamed data (the model searching or thinking). */
   idleMs?: number;
   signal?: AbortSignal;
+  /** Searches only these sites (OpenAI `filters.allowed_domains`, Claude `allowed_domains`) — a `site:` search. */
+  allowedDomains?: string[];
 }
 
 export async function streamWithWebSearch(prompt: string, onDelta: (delta: string) => void, options: WebSearchStreamOptions = {}): Promise<string> {
@@ -384,7 +386,7 @@ export async function streamWithWebSearch(prompt: string, onDelta: (delta: strin
   const body = {
     model: resolvedModel,
     stream: true,
-    tools: [{ type: "web_search" }],
+    tools: [{ type: "web_search", ...(options.allowedDomains?.length ? { filters: { allowed_domains: options.allowedDomains } } : {}) }],
     input: [{ role: "user", content: prompt }],
   };
 
@@ -421,6 +423,7 @@ export async function streamWithWebSearch(prompt: string, onDelta: (delta: strin
           signal: deadline.signal,
           onDelta: emit,
           onChunk: deadline.touch,
+          allowedDomains: options.allowedDomains,
         });
       },
     });

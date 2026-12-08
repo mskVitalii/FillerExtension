@@ -166,8 +166,8 @@ export async function claudeTextStream(params: CommonParams & { onDelta: (delta:
  * a turn with `pause_turn`; the turn is then continued (a few times at most) and its text keeps
  * streaming into the same answer.
  */
-export async function claudeWebSearchStream(params: CommonParams & { onDelta: (delta: string) => void; onChunk?: () => void }): Promise<string> {
-  return streamText(params, [{ type: "web_search_20260209", name: "web_search", max_uses: 5 }]);
+export async function claudeWebSearchStream(params: CommonParams & { onDelta: (delta: string) => void; onChunk?: () => void; allowedDomains?: string[] }): Promise<string> {
+  return streamText(params, [{ type: "web_search_20260209", name: "web_search", max_uses: 5, ...(params.allowedDomains?.length ? { allowed_domains: params.allowedDomains } : {}) }]);
 }
 
 const MAX_CONTINUATIONS = 3;
