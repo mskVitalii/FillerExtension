@@ -9,6 +9,8 @@ export const SOURCE_LABELS: Record<JobSearchSource, string> = {
   theirstack: "TheirStack",
   loopcv: "LoopCV",
   linkedin: "LinkedIn",
+  xing: "XING",
+  indeed: "Indeed",
 };
 
 /** A source id as its chip text; an id this build doesn't know (a newer agent's) shows as itself. */
