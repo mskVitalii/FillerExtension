@@ -50,4 +50,19 @@ describe("application outcomes", () => {
     expect(medianDaysToRejection).toBe(3);
     expect(medianDaysToInvitation).toBe(4);
   });
+
+  it("drops an application left unanswered for three weeks out of the in-play line", () => {
+    const apps = [
+      app("old", "2026-02-10", {}, [{ tag: "confirmation", at: "2026-02-10T11:00:00" }]),
+      app("edge", "2026-02-17"),
+      app("young", "2026-02-18"),
+    ];
+    const { series, waiting, stale } = computeOutcomeStats(apps, NOW);
+    expect(series.find((p) => p.date === "2026-03-02")).toMatchObject({ sent: 3, stale: 0, pending: 3 });
+    expect(series.find((p) => p.date === "2026-03-03")).toMatchObject({ stale: 1, pending: 2 });
+    expect(series[series.length - 1]).toMatchObject({ date: "2026-03-10", stale: 2, pending: 1, pendingUnconfirmed: 1 });
+    expect(stale).toBe(2);
+    expect(waiting.find((b) => b.id === "15-21")).toMatchObject({ confirmed: 0, unconfirmed: 1 });
+    expect(waiting.reduce((n, b) => n + b.confirmed + b.unconfirmed, 0)).toBe(1);
+  });
 });

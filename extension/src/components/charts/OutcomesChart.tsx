@@ -8,7 +8,8 @@ import { computeOutcomeStats, type OutcomePoint } from "@/features/applications/
 /**
  * What became of the applications sent: four running totals (sent,
  * confirmed by email, rejected, invited) and, bold on top, how many are
- * still in play — sent, neither rejected nor invited. Below it the ones in
+ * still in play — sent, neither rejected nor invited, nor stale (unanswered
+ * for three weeks). Below it the ones in
  * play by how long they've waited, split into confirmed and the odd ones no
  * confirmation email ever came for.
  */
@@ -18,6 +19,7 @@ const COLORS = {
   confirmed: "#8f8f8f",
   rejected: "#e02f44",
   invited: "#56a64b",
+  stale: "#9a9a9a",
   pending: "#ff9830",
   unconfirmed: "#ffcb7d",
   text: "#64748b",
@@ -30,6 +32,7 @@ const SERIES: { key: keyof Omit<OutcomePoint, "date" | "pendingUnconfirmed">; wi
   { key: "confirmed", width: 1.25, dash: [4, 3] },
   { key: "rejected", width: 1.25 },
   { key: "invited", width: 1.25 },
+  { key: "stale", width: 1.25, dash: [1, 3] },
   { key: "pending", width: 2.75 },
 ];
 
@@ -50,6 +53,7 @@ export function OutcomesChart({ applications }: { applications: Application[] })
     confirmed: t("outcomes.confirmed"),
     rejected: t("outcomes.rejected"),
     invited: t("outcomes.invited"),
+    stale: t("outcomes.stale"),
     pending: t("outcomes.pending"),
   };
 
@@ -138,7 +142,7 @@ export function OutcomesChart({ applications }: { applications: Application[] })
           <div ref={plotRef} />
         </div>
         <p className="pt-1 text-[10px] opacity-80">
-          {t("outcomes.pendingHint", { n: shown.pending, unconfirmed: shown.pendingUnconfirmed })}
+          {t("outcomes.pendingHint", { n: shown.pending, unconfirmed: shown.pendingUnconfirmed, stale: shown.stale })}
         </p>
       </div>
 
@@ -169,6 +173,7 @@ export function OutcomesChart({ applications }: { applications: Application[] })
           <LegendSwatch color={COLORS.pending} label={t("outcomes.withConfirmation")} />
           <LegendSwatch color={COLORS.unconfirmed} label={t("outcomes.withoutConfirmation")} />
         </div>
+        {stats.stale > 0 && <p className="pt-1">{t("outcomes.staleNote", { n: stats.stale })}</p>}
         {(stats.medianDaysToRejection !== null || stats.medianDaysToInvitation !== null) && (
           <p className="pt-1">
             {stats.medianDaysToRejection !== null && t("outcomes.medianRejection", { n: stats.medianDaysToRejection })}

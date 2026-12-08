@@ -3,7 +3,9 @@ import type { Application, ApplicationMailTag } from "@/types/application";
 /**
  * What became of the applications sent: when each was sent, confirmed by
  * email, rejected or answered with an invitation — and, from those, how many
- * are still "in play" (sent, neither rejected nor invited) on each day.
+ * are still "in play" (sent, neither rejected nor invited, nor left without an
+ * answer for three weeks — by then nobody is going to answer, so it counts as
+ * stale instead) on each day.
  *
  * Dates come from the correspondence the FillerAgent app matched to the
  * application (a reply's tag and time). A status the user set by hand with no
@@ -26,8 +28,10 @@ export interface OutcomePoint {
   confirmed: number;
   rejected: number;
   invited: number;
-  /** Sent through this day, and neither rejected nor invited by its end. */
+  /** Sent through this day, neither rejected nor invited by its end, and not stale. */
   pending: number;
+  /** Sent 21+ days before this day with neither a rejection nor an invitation by its end. */
+  stale: number;
   /** Of `pending`: no confirmation email either. */
   pendingUnconfirmed: number;
 }
@@ -46,6 +50,8 @@ export interface OutcomeStats {
   series: OutcomePoint[];
   /** The applications still in play today, by how long they've waited since they were sent. */
   waiting: WaitBucket[];
+  /** Unanswered for 21+ days now: out of `waiting` and of the in-play line. */
+  stale: number;
   /** Median whole days from sending to a rejection / an invitation, null with none yet. */
   medianDaysToRejection: number | null;
   medianDaysToInvitation: number | null;
@@ -53,14 +59,15 @@ export interface OutcomeStats {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Whole days without an answer after which an application no longer counts as in play. */
+export const STALE_AFTER_DAYS = 21;
+
 const BUCKETS: { id: string; minDays: number; maxDays: number | null }[] = [
   { id: "0-1", minDays: 0, maxDays: 2 },
   { id: "2-3", minDays: 2, maxDays: 4 },
   { id: "4-7", minDays: 4, maxDays: 8 },
   { id: "8-14", minDays: 8, maxDays: 15 },
-  { id: "15-30", minDays: 15, maxDays: 31 },
-  { id: "31-60", minDays: 31, maxDays: 61 },
-  { id: "61+", minDays: 61, maxDays: null },
+  { id: "15-21", minDays: 15, maxDays: STALE_AFTER_DAYS + 1 },
 ];
 
 function time(iso: string | undefined): number | null {
@@ -133,6 +140,12 @@ function eachDay(first: string, last: string): string[] {
   return days;
 }
 
+function addDays(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return localDay(d.getTime());
+}
+
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -152,12 +165,13 @@ export function computeOutcomeStats(applications: Application[], now: number = D
   const outcomes = applications.map(applicationOutcome).filter((o): o is ApplicationOutcome => o !== null);
   const waiting = BUCKETS.map((b) => ({ ...b, confirmed: 0, unconfirmed: 0 }));
   if (outcomes.length === 0) {
-    return { outcomes, series: [], waiting, medianDaysToRejection: null, medianDaysToInvitation: null };
+    return { outcomes, series: [], waiting, stale: 0, medianDaysToRejection: null, medianDaysToInvitation: null };
   }
 
   const dayOf = (t: number | null) => (t === null ? null : localDay(t));
   const rows = outcomes.map((o) => ({
     sent: localDay(o.sentAt),
+    stale: addDays(localDay(o.sentAt), STALE_AFTER_DAYS),
     confirmed: dayOf(o.confirmedAt),
     rejected: dayOf(o.rejectedAt),
     invited: dayOf(o.invitedAt),
@@ -168,7 +182,7 @@ export function computeOutcomeStats(applications: Application[], now: number = D
 
   const series: OutcomePoint[] = eachDay(firstDay, lastDay).map((date) => {
     const by = (d: string | null) => d !== null && d <= date;
-    const point: OutcomePoint = { date, sent: 0, confirmed: 0, rejected: 0, invited: 0, pending: 0, pendingUnconfirmed: 0 };
+    const point: OutcomePoint = { date, sent: 0, confirmed: 0, rejected: 0, invited: 0, pending: 0, pendingUnconfirmed: 0, stale: 0 };
     for (const r of rows) {
       if (!by(r.sent)) continue;
       point.sent++;
@@ -178,7 +192,8 @@ export function computeOutcomeStats(applications: Application[], now: number = D
       if (confirmed) point.confirmed++;
       if (rejected) point.rejected++;
       if (invited) point.invited++;
-      if (!rejected && !invited) {
+      if (!rejected && !invited && by(r.stale)) point.stale++;
+      else if (!rejected && !invited) {
         point.pending++;
         if (!confirmed) point.pendingUnconfirmed++;
       }
@@ -186,9 +201,14 @@ export function computeOutcomeStats(applications: Application[], now: number = D
     return point;
   });
 
+  let stale = 0;
   for (const o of outcomes) {
     if (o.rejectedAt !== null || o.invitedAt !== null) continue;
     const days = daysBetween(o.sentAt, now);
+    if (days >= STALE_AFTER_DAYS) {
+      stale++;
+      continue;
+    }
     const bucket = waiting.find((b) => days >= b.minDays && (b.maxDays === null || days < b.maxDays))!;
     if (o.confirmedAt !== null) bucket.confirmed++;
     else bucket.unconfirmed++;
@@ -198,6 +218,7 @@ export function computeOutcomeStats(applications: Application[], now: number = D
     outcomes,
     series,
     waiting,
+    stale,
     medianDaysToRejection: median(outcomes.filter((o) => o.rejectedAt !== null).map((o) => daysBetween(o.sentAt, o.rejectedAt!))),
     medianDaysToInvitation: median(outcomes.filter((o) => o.invitedAt !== null).map((o) => daysBetween(o.sentAt, o.invitedAt!))),
   };
