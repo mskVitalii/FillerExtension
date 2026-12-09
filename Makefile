@@ -82,12 +82,13 @@ _bump-version:
 release: clean install zip ## Full clean release build: install, build (release mode), package into extension.zip
 	@echo "Release ready: $(ZIP_FILE)"
 
-publish: ## Bump version (PART=patch|minor|major, default patch), then full clean release build + zip
+publish: ## Bump version (PART=patch|minor|major, default patch), clean release build + zip, then rebuild extension/dist with the dev OAuth override (.env.local) for the local unpacked load
 	@$(MAKE) _bump-version PART=$(or $(PART),patch)
 	@$(MAKE) clean
 	@$(MAKE) install
 	@$(MAKE) zip
-	@echo "Published v$$(node -p "require('./$(PKG_JSON)').version") -> $(ZIP_FILE)"
+	@$(MAKE) build
+	@echo "Published v$$(node -p "require('./$(PKG_JSON)').version") -> $(ZIP_FILE) (prod OAuth); extension/dist rebuilt with the dev OAuth client for the local load"
 
 GH_REPO := mskVitalii/FillerExtension
 
