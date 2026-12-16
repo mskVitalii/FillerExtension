@@ -11,6 +11,7 @@ export const SOURCE_LABELS: Record<JobSearchSource, string> = {
   linkedin: "LinkedIn",
   xing: "XING",
   indeed: "Indeed",
+  radar: "Radar",
 };
 
 /** A source id as its chip text; an id this build doesn't know (a newer agent's) shows as itself. */

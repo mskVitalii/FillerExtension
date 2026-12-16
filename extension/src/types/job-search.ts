@@ -2,9 +2,9 @@
  * Where a search result came from — shown as a small chip on every result. The search providers,
  * plus sources that aren't a search provider of their own (`linkedin`: links collected from LinkedIn
  * pages; `xing` / `indeed`: FillerAgent's search on those job boards in its own browser, signed in to
- * the user's accounts there). Labels live in `features/job-search/sources.ts`.
+ * the user's accounts there; `radar`: companies' own job pages, watched by FillerRadar). Labels live in `features/job-search/sources.ts`.
  */
-export type JobSearchSource = JobSearchProvider | "linkedin" | "xing" | "indeed";
+export type JobSearchSource = JobSearchProvider | "linkedin" | "xing" | "indeed" | "radar";
 
 /** spec_5 section C: one normalized result across all search providers. */
 export interface JobSearchResult {
