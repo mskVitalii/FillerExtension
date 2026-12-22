@@ -27,6 +27,9 @@ function tidy(text: string): string {
     .trim();
 }
 
+/** "Pflichtfeld" / "Required" as a placeholder says the field is mandatory, not what goes in it (HRworks). */
+export const REQUIRED_ONLY_RE = /^\*?\s*(pflichtfeld|pflichtangabe|erforderlich|required( field)?|mandatory( field)?|optional|(champ )?obligatoire)\s*\*?$/i;
+
 /**
  * Placeholders that carry no question — just an instruction to start
  * typing. Common on the custom-built forms the picker targets, where the
@@ -44,6 +47,8 @@ const GENERIC_PLACEHOLDER_RE = /^(type|enter|write|your answer|answer here|start
 function textExcluding(node: Node, exclude: HTMLElement): string {
   if (node === exclude) return "";
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  // An icon's own fallback text (Workable: "SVGs not supported by this browser.") is nobody's label.
+  if (node instanceof SVGElement) return "";
   // A label in a web component's shadow root holds only a <slot>; its text is the host's light DOM
   // slotted there (SmartRecruiters' screening questions: `<spl-input><span slot="label-content">Notice
   // Period</span></spl-input>`, the shadow's `<label for=…><slot name="label-content">`).
@@ -53,6 +58,13 @@ function textExcluding(node: Node, exclude: HTMLElement): string {
     text += textExcluding(child, exclude);
   });
   return text;
+}
+
+/** An element's text without its icons' `<title>` / `<desc>`. */
+export function readableText(el: Element): string {
+  return Array.from(el.childNodes)
+    .map((child) => (child instanceof SVGElement ? "" : child instanceof Element ? readableText(child) : child.nodeType === Node.TEXT_NODE ? (child.textContent ?? "") : ""))
+    .join("");
 }
 
 /**
@@ -101,7 +113,10 @@ function fromLabelElement(el: HTMLElement): string {
         .split(/\s+/)
         // Headless UI v1 labels its listbox button by the label *and* itself — its own text is the value.
         .filter((refId) => refId !== id)
-        .map((refId) => (doc.getElementById(refId) ?? el.ownerDocument.getElementById(refId))?.textContent ?? "")
+        .map((refId) => {
+          const named = doc.getElementById(refId) ?? el.ownerDocument.getElementById(refId);
+          return named ? readableText(named) : "";
+        })
         .join(" "),
     );
     if (text) return text;
@@ -161,6 +176,8 @@ function fromPrecedingText(el: HTMLElement, container: HTMLElement | null): stri
         // A section heading names what follows even as one word ("Verfügbarkeit" above
         // concludis' start-date radios); any other block needs two words to read as a label.
         if (text && sibling.matches(HEADING_SELECTOR)) return text;
+        // A one-word <label> tied to no field by `for` ("Vorname" beside its input group, HRworks) is this one's.
+        if (text && sibling instanceof HTMLLabelElement && !sibling.htmlFor && !sibling.control) return text.replace(/\s*:$/, "");
         // So does a label-shaped "Datenfreigabe*:" (Umantis' left-column label, a plain <div>).
         if (text && /[:*]\s*$/.test(collapse(sibling.textContent ?? "")) && !sibling.querySelector(FIELD_SELECTOR)) {
           return text.replace(/\s*\*?\s*:?\s*\*?$/, "").trim();
@@ -193,7 +210,8 @@ export function fieldQuestionText(el: HTMLElement, container: HTMLElement | null
   // Preceding text beats the placeholder when the placeholder is a generic
   // "type here" prompt or the preceding text already reads like a question.
   const preceding = fromPrecedingText(el, container);
-  const placeholder = el.getAttribute("placeholder")?.trim() ?? "";
+  const shown = el.getAttribute("placeholder")?.trim() ?? "";
+  const placeholder = REQUIRED_ONLY_RE.test(shown) ? "" : shown;
   if (preceding && (isQuestionShaped(preceding) || !placeholder || GENERIC_PLACEHOLDER_RE.test(placeholder))) {
     return preceding;
   }
