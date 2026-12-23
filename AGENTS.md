@@ -13,6 +13,13 @@ Drive `appDataFolder`. See [spec_1.md](./spec_1.md) (full spec), [spec_2.md](./s
 
 The actual project lives in `extension/` — `cd extension` before running any command below.
 
+## Product values
+
+- **Applications per user** — how many applications each user submits.
+- **Quality of tailoring to the job** — achieved by adapting the CV, the Personal Legend and the FAQ.
+- **Time from a job being posted to the application** — shortened by the Radar.
+- **Control over data** — the user uploads their own CV; we don't create it for them.
+
 ## Skills
 
 Two Claude Code skills are installed at `extension/.claude/skills/` (via `npx
@@ -34,6 +41,11 @@ and should be used whenever they apply, not just left to auto-trigger:
   it before building new Side Panel UI/CSS (layout, forms, animations) so it doesn't ship an
   ad-hoc pattern where a standard one already exists.
 
+## Git workflow
+
+Work commits straight to `main`, step by step — no feature or release branches, no PRs. A
+release is one commit on `main` (`make publish`, then commit as `Release X.Y.Z: <summary>`).
+
 ## Commands
 
 Run from the repo root via `make` (see `Makefile`), or `cd extension && npm run <script>` directly.
@@ -54,7 +66,7 @@ make version-patch     # bump patch version in package.json + manifest.json, e.g
 make version-minor     # bump minor version
 make version-major     # bump major version
 make release            # clean + install + zip (release-mode build)
-make publish            # bump version (PART=patch|minor|major, default patch) + release + zip, in one command — this is "cut a new release"
+make publish            # bump version (PART=patch|minor|major, default patch) + release + zip, then `make build` so extension/dist is the dev-OAuth build for the local unpacked load (extension.zip stays prod) — this is "cut a new release"
 ```
 
 ### Automated regression suite (`make test`)
