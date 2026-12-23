@@ -1,4 +1,6 @@
 import { unzipSync } from "fflate";
+import type { CvAnchor } from "@/types/cv-template";
+import { compact, locateAll } from "./anchor";
 import { bytesToBase64 } from "@/lib/base64";
 
 /**
@@ -119,6 +121,72 @@ export function fillLatexSource(source: string, values: Record<string, string>, 
     const value = values[name] ?? "";
     return isVerbatim(name, value) ? value : escapeLatex(value);
   });
+}
+
+/** The visible characters of LaTeX source with their place in it: no commands, braces or comments. */
+function* visibleChars(source: string): Generator<{ char: string; start: number; end: number }> {
+  let i = 0;
+  while (i < source.length) {
+    const char = source[i];
+    if (char === "%") {
+      const eol = source.indexOf("\n", i);
+      i = eol < 0 ? source.length : eol;
+      continue;
+    }
+    if (char === "\\") {
+      const escaped = /^\\([&%$#_{}])/.exec(source.slice(i, i + 2));
+      if (escaped) {
+        yield { char: escaped[1], start: i, end: i + 2 };
+        i += 2;
+        continue;
+      }
+      i += /^\\(?:[A-Za-z@]+\*?|[\s\S]|$)/.exec(source.slice(i, i + 80))![0].length;
+      continue;
+    }
+    if (!/[{}~$]/.test(char)) yield { char, start: i, end: i + 1 };
+    i++;
+  }
+}
+
+function balanced(text: string): boolean {
+  let depth = 0;
+  for (const [brace] of text.replace(/\\[\s\S]/g, "").matchAll(/[{}]/g)) {
+    depth += brace === "{" ? 1 : -1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** The first .tex file (main first) with a replaceable copy of each anchor. */
+function placeLatexAnchors(project: LatexProject, anchors: Record<string, CvAnchor>) {
+  const paths = [project.mainPath, ...[...project.files.keys()].filter((p) => p !== project.mainPath && /\.tex$/i.test(p))];
+  const left = { ...anchors };
+  const places = new Map<string, { name: string; start: number; end: number }[]>();
+  for (const path of paths) {
+    const source = decodeUtf8(project.files.get(path)!);
+    const found = locateAll(compact(visibleChars(source)), left).filter((m) => balanced(source.slice(m.start, m.end)));
+    if (found.length === 0) continue;
+    places.set(path, found);
+    for (const { name } of found) delete left[name];
+  }
+  return places;
+}
+
+/** The anchors `fillLatexProject` can fill. */
+export function latexAnchorNames(project: LatexProject, anchors: Record<string, CvAnchor>): string[] {
+  return [...placeLatexAnchors(project, anchors).values()].flat().map((p) => p.name);
+}
+
+/** The project with the anchored quotes replaced by their values, escaped as plain text; one without a value stays. */
+export function fillLatexAnchors(project: LatexProject, values: Record<string, string>, anchors: Record<string, CvAnchor>): LatexProject {
+  const wanted = Object.fromEntries(Object.entries(anchors).filter(([name]) => values[name]?.trim()));
+  const files = new Map(project.files);
+  for (const [path, places] of placeLatexAnchors(project, wanted)) {
+    let source = decodeUtf8(files.get(path)!);
+    for (const { name, start, end } of places.reverse()) source = source.slice(0, start) + escapeLatex(values[name]) + source.slice(end);
+    files.set(path, new TextEncoder().encode(source));
+  }
+  return { ...project, files };
 }
 
 /** Which engine the project needs: system fonts (fontspec) mean XeLaTeX, Lua code LuaLaTeX, everything else pdfLaTeX. */

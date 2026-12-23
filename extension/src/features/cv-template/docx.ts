@@ -1,3 +1,5 @@
+import type { CvAnchor } from "@/types/cv-template";
+import { compact, locateAll } from "./anchor";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 /**
@@ -100,18 +102,31 @@ function expandLineBreaks(t: Element): void {
   }
 }
 
-function fillParagraph(paragraph: Element, values: Record<string, string>): void {
+function paragraphText(paragraph: Element): string {
+  return paragraphTextNodes(paragraph)
+    .map((t) => t.textContent ?? "")
+    .join("");
+}
+
+interface Place {
+  start: number;
+  end: number;
+  name: string;
+}
+
+function fillParagraph(paragraph: Element, values: Record<string, string>, anchored: Place[] = []): void {
   const nodes = paragraphTextNodes(paragraph);
   const full = nodes.map((t) => t.textContent ?? "").join("");
-  const matches = [...full.matchAll(PLACEHOLDER_RE)];
+  const matches = [
+    ...[...full.matchAll(PLACEHOLDER_RE)].map((m) => ({ start: m.index, end: m.index + m[0].length, name: m[1] })),
+    ...anchored,
+  ].sort((a, b) => a.start - b.start);
   if (matches.length === 0) return;
 
   const touched = new Set<Element>();
   // Right to left: replacing a later match never shifts an earlier match's offsets.
-  for (const match of matches.reverse()) {
-    const start = match.index;
-    const end = start + match[0].length;
-    const value = values[match[1]] ?? "";
+  for (const { start, end, name } of matches.reverse()) {
+    const value = values[name] ?? "";
     let offset = 0;
     let first = true;
     for (const t of nodes) {
@@ -158,9 +173,45 @@ export function readDocxText(bytes: Uint8Array): string {
     .trim();
 }
 
-/** Returns a new .docx with every `{{placeholder}}` replaced by `values[name]` (empty when missing). */
-export function fillDocx(bytes: Uint8Array, values: Record<string, string>): Uint8Array {
+/** Where each anchor is: part → paragraph index → places in that paragraph's text. */
+function placeAnchors(parts: Record<string, Uint8Array>, anchors: Record<string, CvAnchor>): Map<string, Map<number, Place[]>> {
+  const places = new Map<string, Map<number, Place[]>>();
+  if (Object.keys(anchors).length === 0) return places;
+  const lines: { path: string; index: number; text: string; offset: number }[] = [];
+  let all = "";
+  for (const path of Object.keys(parts).filter(isTextPart).sort((a, b) => partOrder(a) - partOrder(b))) {
+    paragraphs(parseXml(strFromU8(parts[path]))).forEach((paragraph, index) => {
+      const text = paragraphText(paragraph);
+      lines.push({ path, index, text, offset: all.length });
+      all += `${text}\n`;
+    });
+  }
+  for (const { name, start, end } of locateAll(compact(all), anchors)) {
+    const line = lines.find((l) => start >= l.offset && end <= l.offset + l.text.length);
+    if (!line) continue; // spans paragraphs — left as it is
+    // Word keeps a text box twice (drawing + fallback) and repeats headers: the same paragraph gets the same value.
+    for (const same of lines.filter((l) => l.text === line.text && (l === line || line.text.length > end - start || l.path !== line.path))) {
+      const inPart = places.get(same.path) ?? new Map<number, Place[]>();
+      places.set(same.path, inPart);
+      inPart.set(same.index, [...(inPart.get(same.index) ?? []), { name, start: start - line.offset, end: end - line.offset }]);
+    }
+  }
+  return places;
+}
+
+/** The anchors `fillDocx` can fill: found, and inside one paragraph. */
+export function docxAnchorNames(bytes: Uint8Array, anchors: Record<string, CvAnchor>): string[] {
+  const names = [...placeAnchors(readParts(bytes), anchors).values()].flatMap((m) => [...m.values()].flat().map((p) => p.name));
+  return [...new Set(names)];
+}
+
+/**
+ * Returns a new .docx with every `{{placeholder}}` replaced by `values[name]` (empty when missing),
+ * and every anchored quote that has a value by it.
+ */
+export function fillDocx(bytes: Uint8Array, values: Record<string, string>, anchors: Record<string, CvAnchor> = {}): Uint8Array {
   const parts = readParts(bytes);
+  const places = placeAnchors(parts, Object.fromEntries(Object.entries(anchors).filter(([name]) => values[name]?.trim())));
   const out: Record<string, Uint8Array> = {};
   for (const [path, data] of Object.entries(parts)) {
     if (!isTextPart(path)) {
@@ -169,14 +220,102 @@ export function fillDocx(bytes: Uint8Array, values: Record<string, string>): Uin
     }
     const xml = strFromU8(data);
     // Tags stripped, so a `{` + `{` split across two runs still counts; untouched parts stay byte-identical.
-    if (!xml.replace(/<[^>]+>/g, "").includes("{{")) {
+    const anchored = places.get(path);
+    if (!anchored && !xml.replace(/<[^>]+>/g, "").includes("{{")) {
       out[path] = data;
       continue;
     }
     const doc = parseXml(xml);
-    for (const paragraph of paragraphs(doc)) fillParagraph(paragraph, values);
+    paragraphs(doc).forEach((paragraph, index) => fillParagraph(paragraph, values, anchored?.get(index)));
     out[path] = strToU8(serializeXml(doc, xml));
   }
   // Entry order is preserved from the source (`[Content_Types].xml` first, as Word writes it).
   return zipSync(out, { level: 6 });
+}
+
+/**
+ * A paragraph's `<w:t>` nodes grouped into stretches of one formatting: a run with other properties,
+ * a tab, a break or a picture starts a new one.
+ */
+function formattingGroups(paragraph: Element): Element[][] {
+  const groups: Element[][] = [];
+  let last: { format: string } | null = null;
+  const walk = (node: Element, format: string) => {
+    for (const child of Array.from(node.children)) {
+      const w = child.namespaceURI === W_NS;
+      if (w && (child.localName === "p" || child.localName === "pPr" || child.localName === "rPr")) continue;
+      if (w && child.localName === "t") {
+        if (last?.format === format) groups[groups.length - 1].push(child);
+        else groups.push([child]);
+        last = { format };
+      } else if (w && child.localName === "r") {
+        const rPr = Array.from(child.children).find((c) => c.localName === "rPr");
+        walk(child, rPr ? new XMLSerializer().serializeToString(rPr) : "");
+      } else if (child.children.length > 0) {
+        // A hyperlink or a content control: its text is its own stretch.
+        last = null;
+        walk(child, format);
+        last = null;
+      } else if (w && ["tab", "br", "cr", "drawing", "pict", "sym"].includes(child.localName)) last = null;
+    }
+  };
+  walk(paragraph, "");
+  return groups;
+}
+
+const groupText = (group: Element[]) => group.map((t) => t.textContent ?? "").join("");
+const hasWords = (text: string) => /\p{L}{2}/u.test(text);
+
+/** `<1>Backend</1><2> in Go</2>`; a paragraph of one formatting is just its text. */
+function taggedText(groups: Element[][]): string {
+  return groups.length === 1 ? groupText(groups[0]) : groups.map((g, i) => `<${i + 1}>${groupText(g)}</${i + 1}>`).join("");
+}
+
+function parseTagged(text: string, count: number): string[] | null {
+  if (count === 1) return [text];
+  const found = [...text.matchAll(/<(\d+)>([\s\S]*?)<\/\1>/g)];
+  if (found.length !== count || found.some((m, i) => Number(m[1]) !== i + 1)) return null;
+  return found.map((m) => m[2]);
+}
+
+function eachTextParagraph(bytes: Uint8Array, visit: (groups: Element[][]) => void): Record<string, Uint8Array> {
+  const parts = readParts(bytes);
+  const out: Record<string, Uint8Array> = {};
+  for (const [path, data] of Object.entries(parts)) {
+    if (!isTextPart(path)) {
+      out[path] = data;
+      continue;
+    }
+    const xml = strFromU8(data);
+    const doc = parseXml(xml);
+    for (const paragraph of paragraphs(doc)) {
+      const groups = formattingGroups(paragraph);
+      if (hasWords(groups.map(groupText).join(" "))) visit(groups);
+    }
+    out[path] = strToU8(serializeXml(doc, xml));
+  }
+  return out;
+}
+
+/** Every distinct paragraph with words in it, formatting changes marked `<1>…</1><2>…</2>` — what a translation works on. */
+export function docxPassages(bytes: Uint8Array): string[] {
+  const texts = new Set<string>();
+  eachTextParagraph(bytes, (groups) => texts.add(taggedText(groups)));
+  return [...texts];
+}
+
+/** The document with passages replaced (same keys as `docxPassages`); one whose tags don't match is left and reported. */
+export function replaceDocxPassages(bytes: Uint8Array, replacements: Map<string, string>): { bytes: Uint8Array; kept: string[] } {
+  const kept = new Set<string>();
+  const parts = eachTextParagraph(bytes, (groups) => {
+    const source = taggedText(groups);
+    const replacement = replacements.get(source);
+    const texts = replacement === undefined ? null : parseTagged(replacement, groups.length);
+    if (!texts) {
+      kept.add(source);
+      return;
+    }
+    groups.forEach((group, i) => group.forEach((t, k) => setText(t, k === 0 ? texts[i] : "")));
+  });
+  return { bytes: zipSync(parts, { level: 6 }), kept: [...kept] };
 }

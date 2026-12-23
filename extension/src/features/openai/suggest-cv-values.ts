@@ -5,6 +5,7 @@ import { defaultValue, extractVariableNames, findOptionsInPosting } from "@/feat
 import { MissingApiKeyError, getSupportModel, requestStructured } from "./client";
 import { DECISION_THRESHOLDS, choiceAnswer, requestDecisions, stableHash, type DecisionQuestion } from "./decisions";
 import { isSkillListVariable } from "@/features/cv-template/defaults";
+import { valueOrOriginal } from "@/features/cv-template/anchor";
 import { filterKeywordList } from "@/features/keywords/filter";
 import { stripEmDashes } from "./house-style";
 
@@ -42,6 +43,8 @@ Each variable comes with:
 - "foundInPosting": options that literally occur in the posting text, most frequent
   first. A strong hint, not an order: the role's actual focus matters more than a
   passing mention.
+- "original" (if given): the CV's own text there, which the value replaces. Keep its
+  form and roughly its length. "maxLength" is the most characters that fit.
 
 Rules:
 - Pick what makes this CV the closest honest match for this posting: its title, its
@@ -195,6 +198,8 @@ async function suggestWithResponses(
       mode: v.mode,
       description: v.description,
       options: v.options,
+      original: v.anchor?.text,
+      maxLength: v.maxLength,
       foundInPosting: findOptionsInPosting(v.options, job),
     })),
     template: template.content.slice(0, 12_000),
@@ -228,7 +233,7 @@ async function suggestWithResponses(
     const value = stripEmDashes(answer.value);
     suggestions.set(variable.name, {
       name: variable.name,
-      value: isSkillListVariable(variable.name) ? filterKeywordList(value, job) : value,
+      value: valueOrOriginal(variable, isSkillListVariable(variable.name) ? filterKeywordList(value, job) : value),
       reason: stripEmDashes(answer.reason),
     });
   }

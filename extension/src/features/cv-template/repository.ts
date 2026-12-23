@@ -3,6 +3,7 @@ import type { CvMeta } from "@/types/profile";
 import { readCachedJson, writeCachedJson } from "@/features/storage/drive-cache";
 import { isDocxFile } from "@/lib/cv-text";
 import { isLatexFile } from "./latex";
+import { withAnchors } from "./anchor";
 import { normalizePlaceholders, syncVariables } from "./template";
 
 export function isDocxCv(cv: Pick<CvMeta, "fileName" | "mimeType">): boolean {
@@ -32,7 +33,7 @@ export async function getCvTemplates(): Promise<CvTemplateLibrary> {
  */
 export function templateForCv(cv: CvMeta, library: CvTemplateLibrary): CvTemplate {
   const stored = library[cv.id];
-  const content = normalizePlaceholders(cv.text);
+  const content = withAnchors(normalizePlaceholders(cv.text), stored?.variables ?? []);
   return {
     format: cvFormat(cv),
     content,

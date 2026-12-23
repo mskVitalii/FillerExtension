@@ -109,5 +109,5 @@ export function defaultValue(variable: CvVariable, job: Job): string {
     const fromJob = valueFromJob(variable.name, job);
     if (fromJob) return fromJob;
   }
-  return variable.options[0] ?? "";
+  return variable.options[0] ?? variable.anchor?.text ?? "";
 }

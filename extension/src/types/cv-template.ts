@@ -7,6 +7,13 @@
  */
 export type CvVariableMode = "choice" | "free";
 
+/** A place in the CV, quoted: its text and what stands around it (`features/cv-template/anchor.ts`). */
+export interface CvAnchor {
+  text: string;
+  before: string;
+  after: string;
+}
+
 export interface CvVariable {
   /** Matches `{{name}}` in the template — letters, digits, `_`, `-`. */
   name: string;
@@ -15,6 +22,12 @@ export interface CvVariable {
   /** Predefined variants. May be multi-line (e.g. a whole block of bullet points to swap per stack). */
   options: string[];
   mode: CvVariableMode;
+  /** Set for a rule made in FillerAgent's CV editor: it replaces this text, with no `{{name}}` in the file. */
+  anchor?: CvAnchor;
+  /** The longest value that fits its place (a PDF's line doesn't wrap). */
+  maxLength?: number;
+  /** Switched off: the CV's own text stays. */
+  off?: boolean;
 }
 
 /**

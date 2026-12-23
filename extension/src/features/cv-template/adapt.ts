@@ -8,6 +8,7 @@ import { saveAdaptedCv } from "@/features/applications/repository";
 import interRegularUrl from "@/assets/fonts/Inter-Regular.ttf";
 import interBoldUrl from "@/assets/fonts/Inter-Bold.ttf";
 import interItalicUrl from "@/assets/fonts/Inter-Italic.ttf";
+import { anchorsOf, valueOrOriginal } from "./anchor";
 import { DOCX_MIME, fillDocx } from "./docx";
 import { defaultValue, extractVariableNames } from "./template";
 
@@ -39,7 +40,7 @@ export function usedVariables(template: CvTemplate) {
 
 /** Explicit (user/AI) value, else the offline default — the posting's most-mentioned variant, else the first one. */
 export function resolveValues(template: CvTemplate, job: Job, values: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(usedVariables(template).map((v) => [v.name, values[v.name] ?? defaultValue(v, job)]));
+  return Object.fromEntries(usedVariables(template).map((v) => [v.name, valueOrOriginal(v, values[v.name] ?? defaultValue(v, job))]));
 }
 
 /** AI picks every placeholder's value for `job`, merged over `entry` (a hand-picked value is replaced too — this is an explicit re-suggest). */
@@ -140,10 +141,11 @@ export async function renderAdaptedCv(
 ): Promise<AdaptedCv> {
   const format = template.format === "docx" ? (options.format ?? "pdf") : "pdf";
   const fileName = adaptedCvFileName(profile, format, options.company);
-  const key = JSON.stringify([cv.id, cv.uploadedAt, values]);
+  const anchors = anchorsOf(template.variables);
+  const key = JSON.stringify([cv.id, cv.uploadedAt, values, anchors]);
 
   if (template.format === "docx") {
-    const filled = new Uint8Array(fillDocx(await cvBytes(cv, options.source), values));
+    const filled = new Uint8Array(fillDocx(await cvBytes(cv, options.source), values, anchors));
     if (format === "docx") return { file: new File([filled as Uint8Array<ArrayBuffer>], fileName, { type: DOCX_MIME }), notes: [] };
     const { blob } = await cached(key, async () => {
       const [{ convertDocxToPdf }, { bakePictureShapes }] = await Promise.all([
@@ -163,7 +165,8 @@ export async function renderAdaptedCv(
     const { blob } = await cached(key, async () => {
       const latex = await import("./latex");
       const bytes = await cvBytes(cv, options.source);
-      const project = await latex.readLatexProject(new File([bytes as Uint8Array<ArrayBuffer>], cv.fileName));
+      const read = await latex.readLatexProject(new File([bytes as Uint8Array<ArrayBuffer>], cv.fileName));
+      const project = latex.fillLatexAnchors(read, values, anchors);
       const source = latex.fillLatexSource(latex.mainSource(project), values, (name, value) =>
         Boolean(variables.find((v) => v.name === name)?.options.includes(value)),
       );
@@ -174,7 +177,7 @@ export async function renderAdaptedCv(
 
   const { blob, notes } = await cached(key, async () => {
     const { fillPdf } = await import("./pdf");
-    const result = await fillPdf(await cvBytes(cv, options.source), values, { loadUnicodeFont });
+    const result = await fillPdf(await cvBytes(cv, options.source), values, { loadUnicodeFont, anchors });
     const found: string[] = [];
     if (result.notFound.length > 0) {
       found.push(`Not found in the PDF's text, left unchanged: ${listNames(result.notFound)}. Was the text turned into outlines?`);

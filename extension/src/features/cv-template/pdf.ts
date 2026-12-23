@@ -12,6 +12,8 @@ import {
   decodePDFRawStream,
   type PDFFont,
 } from "pdf-lib";
+import type { CvAnchor } from "@/types/cv-template";
+import { compact, locateAll, locateInCompact } from "./anchor";
 import { Encodings, Font as StandardFontMetrics, FontNames } from "@pdf-lib/standard-fonts";
 
 /**
@@ -1136,6 +1138,41 @@ export async function pdfStreamText(bytes: Uint8Array): Promise<string[]> {
   });
 }
 
+/**
+ * Whether a quote can be replaced in place: `multiline` when the PDF draws it over several lines
+ * (nothing re-wraps there), `missing` when its text layer doesn't have it.
+ */
+export async function checkPdfAnchor(bytes: Uint8Array, anchor: CvAnchor): Promise<"ok" | "missing" | "multiline"> {
+  const doc = await loadPdf(bytes);
+  const fontFor = fontCache();
+  let all = "";
+  const drawn: { unit: StreamUnit; opIndex: number }[] = [];
+  for (const unit of collectUnits(doc)) {
+    walkGlyphs(unit, fontFor, (glyph, text) => {
+      all += text;
+      for (let i = 0; i < text.length; i++) drawn.push({ unit, opIndex: glyph.opIndex });
+    });
+  }
+  const at = locateInCompact(compact(all), anchor);
+  if (!at) return "missing";
+  const first = drawn[at.start];
+  const last = drawn[at.end - 1];
+  if (first.unit !== last.unit) return "multiline";
+  let y: number | null = null;
+  for (const op of first.unit.ops.slice(0, last.opIndex + 1).entries()) {
+    const [index, { op: name, args }] = op;
+    const inside = index > first.opIndex;
+    if (name === "Tm") {
+      const next = Number(args[5]);
+      // Half a line's height: a baseline shift (superscript, small caps) isn't a new line.
+      if (inside && y !== null && Math.abs(next - y) > 3) return "multiline";
+      y = next;
+    } else if (inside && (name === "T*" || name === "'" || name === '"')) return "multiline";
+    else if (inside && (name === "Td" || name === "TD") && Math.abs(Number(args[1])) > 0.3) return "multiline";
+  }
+  return "ok";
+}
+
 /** Every `{{placeholder}}` drawn in the PDF, in reading (stream) order — independent of how a text extractor would space it. */
 export async function listPdfPlaceholders(bytes: Uint8Array): Promise<string[]> {
   const names: string[] = [];
@@ -1153,21 +1190,30 @@ export async function listPdfPlaceholders(bytes: Uint8Array): Promise<string[]> 
 export async function fillPdf(
   bytes: Uint8Array,
   values: Record<string, string>,
-  options: { loadUnicodeFont?: UnicodeFontLoader } = {},
+  options: { loadUnicodeFont?: UnicodeFontLoader; anchors?: Record<string, CvAnchor> } = {},
 ): Promise<PdfFillResult> {
   const doc = await loadPdf(bytes);
   const fontFor = fontCache();
   const units = collectUnits(doc);
 
   // Pass 1: which codes every font has drawn anywhere in the document — those glyphs are certainly in its subset.
+  let all = "";
+  const offsets: number[] = [];
   for (const unit of units) {
+    offsets.push(all.length);
     walkGlyphs(
       unit,
       fontFor,
-      () => undefined,
+      (_, text) => {
+        all += text;
+      },
       (font, kern) => font.spaceKerns.push(kern),
     );
   }
+
+  // Quoted places (`anchor.ts`), looked up over the whole document; one without a value keeps the CV's text.
+  const wanted = Object.entries(options.anchors ?? {}).filter(([name]) => values[name]?.trim());
+  const anchored = locateAll(compact(all), Object.fromEntries(wanted));
 
   const embedded = new Map<string, PDFFont>();
   let fontkitRegistered = false;
@@ -1223,7 +1269,7 @@ export async function fillPdf(
   const substituted = new Set<string>();
 
   // Pass 2: find placeholders in each stream's decoded text and rewrite the operators that draw them.
-  for (const unit of units) {
+  for (const [unitIndex, unit] of units.entries()) {
     const glyphs: ShownGlyph[] = [];
     let text = "";
     const charToGlyph: number[] = [];
@@ -1240,10 +1286,16 @@ export async function fillPdf(
       return edit;
     };
 
-    for (const match of text.matchAll(PLACEHOLDER_RE)) {
-      const name = match[1];
-      const first = charToGlyph[match.index];
-      const last = charToGlyph[match.index + match[0].length - 1];
+    const offset = offsets[unitIndex];
+    const places = [
+      ...[...text.matchAll(PLACEHOLDER_RE)].map((m) => ({ name: m[1], start: m.index, end: m.index + m[0].length })),
+      ...anchored
+        .map((m) => ({ name: m.name, start: m.start - offset, end: m.end - offset }))
+        .filter((m) => m.start >= 0 && m.end <= text.length),
+    ];
+    for (const { name, start, end } of places) {
+      const first = charToGlyph[start];
+      const last = charToGlyph[end - 1];
       const anchor = glyphs[first];
       const value = oneLine(values[name] ?? "");
       const anchorKey = `${anchor.part}:${anchor.byteStart}`;
