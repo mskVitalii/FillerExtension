@@ -12,6 +12,8 @@ export interface CvAnchor {
   text: string;
   before: string;
   after: string;
+  /** An empty value removes this text instead of leaving it (`CvVariable.optional`). */
+  blank?: boolean;
 }
 
 export interface CvVariable {
@@ -24,6 +26,10 @@ export interface CvVariable {
   mode: CvVariableMode;
   /** Set for a rule made in FillerAgent's CV editor: it replaces this text, with no `{{name}}` in the file. */
   anchor?: CvAnchor;
+  /** More places of the CV's own text that take the same value, for a rule or a typed `{{name}}` reused elsewhere. */
+  also?: CvAnchor[];
+  /** Nothing is a value too: "the date of birth only in Germany". */
+  optional?: boolean;
   /** The longest value that fits its place (a PDF's line doesn't wrap). */
   maxLength?: number;
   /** Switched off: the CV's own text stays. */

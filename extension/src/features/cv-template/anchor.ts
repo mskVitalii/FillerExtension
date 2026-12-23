@@ -105,9 +105,33 @@ export function createAnchor(content: string, quote: string, context = ""): CvAn
   };
 }
 
-/** Anchors by rule name, without the switched-off ones. */
+/** A variable's quoted places by key: its name, then `name#2`, `name#3`… for the further ones. */
+export function placesOf(variable: Pick<CvVariable, "name" | "anchor" | "also">): [string, CvAnchor][] {
+  return [
+    ...(variable.anchor ? [[variable.name, variable.anchor] as [string, CvAnchor]] : []),
+    ...(variable.also ?? []).map((anchor, i): [string, CvAnchor] => [`${variable.name}#${i + 2}`, anchor]),
+  ];
+}
+
+/** The variable a place's key belongs to (names never contain "#"). */
+export const placeName = (key: string): string => key.replace(/#\d+$/, "");
+
+/** Every variable's places by key, without the switched-off ones. */
 export function anchorsOf(variables: CvVariable[]): Record<string, CvAnchor> {
-  return Object.fromEntries(variables.filter((v) => v.anchor && !v.off).map((v) => [v.name, v.anchor!]));
+  return Object.fromEntries(
+    variables.filter((v) => !v.off).flatMap((v) => placesOf(v).map(([key, anchor]) => [key, v.optional ? { ...anchor, blank: true } : anchor])),
+  );
+}
+
+/** The places a value really changes: one without a value keeps the CV's text (unless it may be empty), and so does one whose value is that very text. */
+export function changedPlaces(anchors: Record<string, CvAnchor>, values: Record<string, string>): Record<string, CvAnchor> {
+  return Object.fromEntries(
+    Object.entries(anchors).filter(([key, anchor]) => {
+      const value = values[placeName(key)];
+      if (!value?.trim()) return Boolean(anchor.blank) && value !== undefined;
+      return value.includes("\n") || compact(value).chars !== compact(anchor.text).chars;
+    }),
+  );
 }
 
 /** Non-overlapping places of `anchors` in one text, in order; of two overlapping ones the first stays. */
@@ -121,17 +145,21 @@ export function locateAll(haystack: Compact, anchors: Record<string, CvAnchor>):
   return found.filter((m, i) => !found.slice(0, i).some((other) => other.end > m.start));
 }
 
-/** The CV's text with the anchored places written as `{{name}}`, as if the user had typed them there. */
-export function withAnchors(content: string, variables: CvVariable[]): string {
+/**
+ * The CV's text with the anchored places written as `{{name}}`, as if the user had typed them there
+ * (`keys`: as `{{name#2}}`, to tell one variable's places apart).
+ */
+export function withAnchors(content: string, variables: CvVariable[], options: { keys?: boolean } = {}): string {
   let out = content;
   for (const { name, start, end } of locateAll(compact(content), anchorsOf(variables)).reverse()) {
-    out = `${out.slice(0, start)}{{${name}}}${out.slice(end)}`;
+    out = `${out.slice(0, start)}{{${options.keys ? name : placeName(name)}}}${out.slice(end)}`;
   }
   return out;
 }
 
-/** An anchored rule never leaves a hole: without a value the CV's own text stays. */
-export function valueOrOriginal(variable: Pick<CvVariable, "anchor" | "maxLength">, value: string): string {
+/** An anchored rule never leaves a hole: without a value the CV's own text stays, unless nothing is one of its values. */
+export function valueOrOriginal(variable: Pick<CvVariable, "anchor" | "maxLength" | "optional">, value: string): string {
+  if (variable.optional && !value.trim()) return "";
   const text = value.trim() ? value : (variable.anchor?.text ?? value);
   const max = variable.maxLength;
   if (!max || text.length <= max) return text;

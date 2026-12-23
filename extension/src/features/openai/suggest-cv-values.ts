@@ -43,6 +43,8 @@ Each variable comes with:
 - "foundInPosting": options that literally occur in the posting text, most frequent
   first. A strong hint, not an order: the role's actual focus matters more than a
   passing mention.
+- "optional": true means the place may also stay empty: return "" when the description
+  calls for nothing there for this posting.
 - "original" (if given): the CV's own text there, which the value replaces. Keep its
   form and roughly its length. "maxLength" is the most characters that fit.
 
@@ -63,6 +65,7 @@ Rules:
 
 /** Case-insensitive/whitespace-tolerant match back onto an option, so a `choice` value never drifts from the option list. */
 function snapToOption(value: string, variable: CvVariable): string | null {
+  if (variable.optional && !value.trim()) return "";
   const normalize = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
   const target = normalize(value);
   return variable.options.find((option) => normalize(option) === target) ?? null;
@@ -83,7 +86,7 @@ export async function suggestCvValues(job: Job, template: CvTemplate): Promise<C
   if (variables.length === 0) return [];
 
   const context = await getApplicantContext();
-  const choices = variables.filter((v) => v.mode === "choice" && v.options.length >= 2);
+  const choices = variables.filter((v) => v.mode === "choice" && v.options.length + (v.optional ? 1 : 0) >= 2);
   // A single-variant `choice` has nothing to decide: the offline default is that variant.
   const written = variables.filter((v) => !(v.mode === "choice" && v.options.length > 0));
   const [picked, generated] = await Promise.all([
@@ -95,6 +98,9 @@ export async function suggestCvValues(job: Job, template: CvTemplate): Promise<C
     (variable) => picked.get(variable.name) ?? generated.get(variable.name) ?? { name: variable.name, value: defaultValue(variable, job), reason: "" },
   );
 }
+
+/** The Decisions label for an optional placeholder's empty value. */
+const EMPTY = "empty";
 
 const CHOICE_POLICY = `You adapt an applicant's CV template to one specific job posting: for each {{placeholder}}
 pick the variant that makes this CV the closest honest match for the posting (its title, its location,
@@ -129,7 +135,10 @@ async function chooseWithDecisions(
       ]
         .filter(Boolean)
         .join("\n"),
-      choices: v.options.map((option, j) => ({ value: label(j), description: option })),
+      choices: [
+        ...v.options.map((option, j) => ({ value: label(j), description: option })),
+        ...(v.optional ? [{ value: EMPTY, description: "Nothing: this place stays empty for this posting." }] : []),
+      ],
     };
   });
 
@@ -161,6 +170,10 @@ async function chooseWithDecisions(
     const picked = new Map<string, CvValueSuggestion>();
     variables.forEach((v, i) => {
       const answer = choiceAnswer(answers, `v${i}`);
+      if (v.optional && answer?.choice === EMPTY && answer.confidence >= DECISION_THRESHOLDS.cvVariableChoice) {
+        picked.set(v.name, { name: v.name, value: "", reason: `AI pick, ${Math.round(answer.confidence * 100)}% sure` });
+        return;
+      }
       const index = answer ? v.options.findIndex((_, j) => label(j) === answer.choice) : -1;
       if (!answer || index < 0 || answer.confidence < DECISION_THRESHOLDS.cvVariableChoice) return;
       picked.set(v.name, { name: v.name, value: v.options[index], reason: `AI pick, ${Math.round(answer.confidence * 100)}% sure` });
@@ -198,6 +211,7 @@ async function suggestWithResponses(
       mode: v.mode,
       description: v.description,
       options: v.options,
+      optional: v.optional,
       original: v.anchor?.text,
       maxLength: v.maxLength,
       foundInPosting: findOptionsInPosting(v.options, job),
@@ -227,7 +241,7 @@ async function suggestWithResponses(
     if (!answer) continue;
     if (variable.mode === "choice" && variable.options.length > 0) {
       const snapped = snapToOption(answer.value, variable);
-      if (snapped) suggestions.set(variable.name, { name: variable.name, value: snapped, reason: stripEmDashes(answer.reason) });
+      if (snapped !== null) suggestions.set(variable.name, { name: variable.name, value: snapped, reason: stripEmDashes(answer.reason) });
       continue;
     }
     const value = stripEmDashes(answer.value);

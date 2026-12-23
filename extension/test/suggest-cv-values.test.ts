@@ -56,6 +56,12 @@ afterEach(() => {
 });
 
 describe("suggestCvValues", () => {
+  it("offers nothing as a value of an optional placeholder, also next to a single variant", async () => {
+    requestDecisions.mockResolvedValue(choice("v0", "empty", 0.9));
+    const born: CvVariable = { name: "birth_date", mode: "choice", description: "Only in Germany", options: ["Born: 26.11.2001"], optional: true };
+    expect(await suggestCvValues(JOB, template(born))).toMatchObject([{ name: "birth_date", value: "" }]);
+  });
+
   it("picks a choice placeholder via Decisions only, with labelled variants and the full text as description", async () => {
     requestDecisions.mockResolvedValue(choice("v0", "o3", 0.9));
     expect(await suggestCvValues(JOB, template(stack))).toEqual([{ name: "stack", value: "Java\nSpring", reason: "AI pick, 90% sure" }]);

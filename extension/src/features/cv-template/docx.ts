@@ -1,5 +1,5 @@
 import type { CvAnchor } from "@/types/cv-template";
-import { compact, locateAll } from "./anchor";
+import { changedPlaces, compact, locateAll, placeName } from "./anchor";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 /**
@@ -126,7 +126,7 @@ function fillParagraph(paragraph: Element, values: Record<string, string>, ancho
   const touched = new Set<Element>();
   // Right to left: replacing a later match never shifts an earlier match's offsets.
   for (const { start, end, name } of matches.reverse()) {
-    const value = values[name] ?? "";
+    const value = values[placeName(name)] ?? "";
     let offset = 0;
     let first = true;
     for (const t of nodes) {
@@ -144,6 +144,15 @@ function fillParagraph(paragraph: Element, values: Record<string, string>, ancho
     }
   }
   for (const t of touched) expandLineBreaks(t);
+  if (anchored.length > 0) dropEmptied(paragraph, full);
+}
+
+/** Nothing left of a line that had text: the line goes too, unless it holds a picture or is its cell's only one. */
+function dropEmptied(paragraph: Element, before: string): void {
+  if (!before.trim() || paragraphText(paragraph).trim()) return;
+  const holds = ["drawing", "pict", "object", "sectPr"].some((name) => paragraph.getElementsByTagNameNS(W_NS, name).length > 0);
+  const siblings = Array.from(paragraph.parentElement?.children ?? []).filter((c) => c.localName === "p");
+  if (!holds && siblings.length > 1) paragraph.remove();
 }
 
 export function readParts(bytes: Uint8Array): Record<string, Uint8Array> {
@@ -211,7 +220,7 @@ export function docxAnchorNames(bytes: Uint8Array, anchors: Record<string, CvAnc
  */
 export function fillDocx(bytes: Uint8Array, values: Record<string, string>, anchors: Record<string, CvAnchor> = {}): Uint8Array {
   const parts = readParts(bytes);
-  const places = placeAnchors(parts, Object.fromEntries(Object.entries(anchors).filter(([name]) => values[name]?.trim())));
+  const places = placeAnchors(parts, changedPlaces(anchors, values));
   const out: Record<string, Uint8Array> = {};
   for (const [path, data] of Object.entries(parts)) {
     if (!isTextPart(path)) {
@@ -314,10 +323,7 @@ function editParagraph(paragraph: Element, start: number, end: number, value: st
     }
   }
 
-  // Nothing left of the line: the line goes too, unless it holds a picture or is its cell's only one.
-  const holds = ["drawing", "pict", "object", "sectPr"].some((name) => paragraph.getElementsByTagNameNS(W_NS, name).length > 0);
-  const siblings = Array.from(paragraph.parentElement?.children ?? []).filter((c) => c.localName === "p");
-  if (full.trim() && !paragraphText(paragraph).trim() && !holds && siblings.length > 1) paragraph.remove();
+  dropEmptied(paragraph, full);
 }
 
 /** The document with its own text changed; `missing`: the edits (by index) with no place inside one paragraph. */

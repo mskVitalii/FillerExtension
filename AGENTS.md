@@ -236,7 +236,9 @@ also filled offline straight from the posting (`valueFromJob`). The format comes
 A variable can also have an `anchor` instead of a typed placeholder: a piece of the CV's own text,
 quoted with what stands around it (`features/cv-template/anchor.ts`). FillerAgent's CV editor makes
 these; `templateForCv` shows them as `{{name}}` and every renderer replaces the quoted text. An
-anchored place is never left empty (`valueOrOriginal`), and `off` ones are ignored. The editor's
+anchored place is never left empty (`valueOrOriginal`) unless the variable is `optional` ("the birth date only in
+Germany"; a Word line emptied that way goes), and `off` ones are ignored. `also` holds further places of the same
+variable, next to its `anchor` or a typed `{{name}}`; renderers get them keyed `name#2` (`anchorsOf`, `placeName`). The editor's
 lasting text edits use the same quotes: `editDocxText`, and `fillPdf`/`fillLatexAnchors` with `edit: true`, which keep typed
 placeholders and let an empty value remove the quote.
 

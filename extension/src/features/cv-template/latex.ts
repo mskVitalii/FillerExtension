@@ -1,6 +1,6 @@
 import { unzipSync } from "fflate";
 import type { CvAnchor } from "@/types/cv-template";
-import { compact, locateAll } from "./anchor";
+import { changedPlaces, compact, locateAll, placeName } from "./anchor";
 import { bytesToBase64 } from "@/lib/base64";
 
 /**
@@ -180,11 +180,11 @@ export function latexAnchorNames(project: LatexProject, anchors: Record<string, 
 /** The project with the anchored quotes replaced by their values, escaped as plain text; one without a value stays. */
 export function fillLatexAnchors(project: LatexProject, values: Record<string, string>, anchors: Record<string, CvAnchor>, options: { edit?: boolean } = {}): LatexProject {
   // `edit`: a lasting change of the text, where an empty value removes the quote.
-  const wanted = Object.fromEntries(Object.entries(anchors).filter(([name]) => options.edit || values[name]?.trim()));
+  const wanted = options.edit ? anchors : changedPlaces(anchors, values);
   const files = new Map(project.files);
   for (const [path, places] of placeLatexAnchors(project, wanted)) {
     let source = decodeUtf8(files.get(path)!);
-    for (const { name, start, end } of places.reverse()) source = source.slice(0, start) + escapeLatex(values[name]) + source.slice(end);
+    for (const { name, start, end } of places.reverse()) source = source.slice(0, start) + escapeLatex(values[placeName(name)]) + source.slice(end);
     files.set(path, new TextEncoder().encode(source));
   }
   return { ...project, files };

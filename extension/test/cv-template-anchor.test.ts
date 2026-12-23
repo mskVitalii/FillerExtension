@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { createAnchor, locateAnchor, valueOrOriginal, withAnchors } from "@/features/cv-template/anchor";
+import { anchorsOf, createAnchor, locateAnchor, valueOrOriginal, withAnchors } from "@/features/cv-template/anchor";
 import { docxAnchorNames, docxPassages, editDocxText, fillDocx, readDocxText, replaceDocxPassages } from "@/features/cv-template/docx";
 import { fillLatexAnchors, latexAnchorNames, mainSource, readLatexProject } from "@/features/cv-template/latex";
 import { checkPdfAnchor, fillPdf, pdfStreamText } from "@/features/cv-template/pdf";
@@ -45,6 +45,41 @@ describe("anchors", () => {
     const template = templateForCv(cv, { "1": { format: "pdf", content: "", updatedAt: "", variables: [variable("job_position", anchor)] } });
     expect(template.variables[0].anchor).toEqual(anchor);
     expect(template.content).toContain("{{job_position}}");
+  });
+
+  it("fills every place of one variable, next to a typed placeholder too", () => {
+    const work = createAnchor(CV, "Berlin", "Acme GmbH, Berlin")!;
+    const home = createAnchor(CV, "Berlin", "Jane Doe Berlin, Germany")!;
+    const both = [variable("city", home, { also: [work] })];
+    expect(withAnchors(CV, both)).toBe(CV.split("Berlin").join("{{city}}"));
+    expect(withAnchors(CV, both, { keys: true })).toContain("Acme GmbH, {{city#2}}");
+    const file = docx(`<w:p>${run("{{city}}, Germany")}</w:p><w:p>${run("Acme, remote")}</w:p>`);
+    const typed = [variable("city", undefined, { also: [createAnchor(readDocxText(file), "remote")!] })];
+    expect(readDocxText(fillDocx(file, { city: "Munich" }, anchorsOf(typed)))).toBe("Munich, Germany\nAcme, Munich");
+    expect(anchorsOf([{ ...typed[0], off: true }])).toEqual({});
+  });
+
+  it("an optional variable takes its text away, line and all; the CV's own text stays as it was typed", () => {
+    const tab = "<w:r><w:tab/></w:r>";
+    const file = docx(`<w:p>${run("Jane")}</w:p><w:p>${run("Born:", true)}${tab}${run("26.11.2001")}</w:p><w:p>${run("Acme, remote, Berlin")}</w:p>`);
+    const text = readDocxText(file);
+    const born = variable("birth_date", createAnchor(text, "Born: 26.11.2001")!, { mode: "choice", options: ["Born: 26.11.2001"], optional: true });
+    const place = variable("place", createAnchor(text, ", remote")!, { optional: true });
+    const fill = (values: Record<string, string>) => readDocxText(fillDocx(file, values, anchorsOf([born, place])));
+    expect(valueOrOriginal(born, "")).toBe("");
+    expect(fill({ birth_date: "", place: "" })).toBe("Jane\nAcme, Berlin");
+    expect(fill({ birth_date: "Born: 26.11.2001" })).toBe(text);
+  });
+
+  it("fills a variable's further places in a PDF and in LaTeX", async () => {
+    const pdf = fixture("chrome-placeholders.pdf");
+    const also = [{ text: "Docker", before: "", after: "" }, { text: "Kubernetes", before: "", after: "" }];
+    const { bytes } = await fillPdf(pdf, { x: "Go" }, { anchors: anchorsOf([variable("x", undefined, { also })]) });
+    const text = (await pdfStreamText(bytes)).join("");
+    expect(text).not.toMatch(/Docker|Kubernetes/);
+    const project = await readLatexProject(new File(["\\documentclass{article}\\begin{document}Go and Rust\\end{document}"], "cv.tex"));
+    const filled = fillLatexAnchors(project, { x: "C_1" }, anchorsOf([variable("x", { text: "Go", before: "", after: "" }, { also: [{ text: "Rust", before: "", after: "" }] })]));
+    expect(mainSource(filled)).toContain("C\\_1 and C\\_1");
   });
 
   it("never leaves a hole, and shortens a list to its place", () => {

@@ -13,7 +13,7 @@ import {
   type PDFFont,
 } from "pdf-lib";
 import type { CvAnchor } from "@/types/cv-template";
-import { compact, locateAll, locateInCompact } from "./anchor";
+import { changedPlaces, compact, locateAll, locateInCompact, placeName } from "./anchor";
 import { Encodings, Font as StandardFontMetrics, FontNames } from "@pdf-lib/standard-fonts";
 
 /**
@@ -1213,8 +1213,8 @@ export async function fillPdf(
   }
 
   // Quoted places (`anchor.ts`), looked up over the whole document; one without a value keeps the CV's text.
-  const wanted = Object.entries(options.anchors ?? {}).filter(([name]) => options.edit || values[name]?.trim());
-  const anchored = locateAll(compact(all), Object.fromEntries(wanted));
+  const wanted = options.edit ? (options.anchors ?? {}) : changedPlaces(options.anchors ?? {}, values);
+  const anchored = locateAll(compact(all), wanted);
 
   const embedded = new Map<string, PDFFont>();
   let fontkitRegistered = false;
@@ -1291,7 +1291,7 @@ export async function fillPdf(
     const places = [
       ...(options.edit ? [] : [...text.matchAll(PLACEHOLDER_RE)]).map((m) => ({ name: m[1], start: m.index, end: m.index + m[0].length })),
       ...anchored
-        .map((m) => ({ name: m.name, start: m.start - offset, end: m.end - offset }))
+        .map((m) => ({ name: placeName(m.name), start: m.start - offset, end: m.end - offset }))
         .filter((m) => m.start >= 0 && m.end <= text.length),
     ];
     for (const { name, start, end } of places) {
