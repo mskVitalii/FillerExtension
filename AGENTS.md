@@ -236,7 +236,9 @@ also filled offline straight from the posting (`valueFromJob`). The format comes
 A variable can also have an `anchor` instead of a typed placeholder: a piece of the CV's own text,
 quoted with what stands around it (`features/cv-template/anchor.ts`). FillerAgent's CV editor makes
 these; `templateForCv` shows them as `{{name}}` and every renderer replaces the quoted text. An
-anchored place is never left empty (`valueOrOriginal`), and `off` ones are ignored.
+anchored place is never left empty (`valueOrOriginal`), and `off` ones are ignored. The editor's
+lasting text edits use the same quotes: `editDocxText`, and `fillPdf`/`fillLatexAnchors` with `edit: true`, which keep typed
+placeholders and let an empty value remove the quote.
 
 - **`.docx` CV (`docx`).** `features/cv-template/docx.ts` (fflate + DOMParser) rewrites only the
   `<w:t>` text of the placeholders. It handles placeholders that Word split across runs, and

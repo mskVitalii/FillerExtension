@@ -1190,7 +1190,8 @@ export async function listPdfPlaceholders(bytes: Uint8Array): Promise<string[]> 
 export async function fillPdf(
   bytes: Uint8Array,
   values: Record<string, string>,
-  options: { loadUnicodeFont?: UnicodeFontLoader; anchors?: Record<string, CvAnchor> } = {},
+  /** `edit`: a lasting change of the CV's own text — typed placeholders stay, an empty value removes the quote. */
+  options: { loadUnicodeFont?: UnicodeFontLoader; anchors?: Record<string, CvAnchor>; edit?: boolean } = {},
 ): Promise<PdfFillResult> {
   const doc = await loadPdf(bytes);
   const fontFor = fontCache();
@@ -1212,7 +1213,7 @@ export async function fillPdf(
   }
 
   // Quoted places (`anchor.ts`), looked up over the whole document; one without a value keeps the CV's text.
-  const wanted = Object.entries(options.anchors ?? {}).filter(([name]) => values[name]?.trim());
+  const wanted = Object.entries(options.anchors ?? {}).filter(([name]) => options.edit || values[name]?.trim());
   const anchored = locateAll(compact(all), Object.fromEntries(wanted));
 
   const embedded = new Map<string, PDFFont>();
@@ -1288,7 +1289,7 @@ export async function fillPdf(
 
     const offset = offsets[unitIndex];
     const places = [
-      ...[...text.matchAll(PLACEHOLDER_RE)].map((m) => ({ name: m[1], start: m.index, end: m.index + m[0].length })),
+      ...(options.edit ? [] : [...text.matchAll(PLACEHOLDER_RE)]).map((m) => ({ name: m[1], start: m.index, end: m.index + m[0].length })),
       ...anchored
         .map((m) => ({ name: m.name, start: m.start - offset, end: m.end - offset }))
         .filter((m) => m.start >= 0 && m.end <= text.length),

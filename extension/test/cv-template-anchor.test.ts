@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createAnchor, locateAnchor, valueOrOriginal, withAnchors } from "@/features/cv-template/anchor";
-import { docxAnchorNames, docxPassages, fillDocx, readDocxText, replaceDocxPassages } from "@/features/cv-template/docx";
+import { docxAnchorNames, docxPassages, editDocxText, fillDocx, readDocxText, replaceDocxPassages } from "@/features/cv-template/docx";
 import { fillLatexAnchors, latexAnchorNames, mainSource, readLatexProject } from "@/features/cv-template/latex";
 import { checkPdfAnchor, fillPdf, pdfStreamText } from "@/features/cv-template/pdf";
 import { templateForCv } from "@/features/cv-template/repository";
@@ -137,5 +137,43 @@ describe("LaTeX", () => {
 
   it("leaves a quote that would tear a command apart", async () => {
     expect(latexAnchorNames(await project(), { x: { text: "Engineer R&D", before: "", after: "" } })).toEqual([]);
+  });
+});
+
+describe("editDocxText (lasting changes of the CV's own text)", () => {
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const r = (text: string, bold = false) => `<w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const make = (body: string) => zipSync({ "word/document.xml": strToU8(`<w:document ${NS}><w:body>${body}</w:body></w:document>`) });
+  const edit = (bytes: Uint8Array, ...edits: [string, string][]) => {
+    const text = readDocxText(bytes);
+    return editDocxText(bytes, edits.map(([quote, to]) => ({ anchor: createAnchor(text, quote)!, text: to })));
+  };
+  const birth = `<w:p>${r("Website:", true)}<w:r><w:tab/></w:r>${r("example.com")}</w:p><w:p>${r("Geburtsdatum:", true)}<w:r><w:tab/></w:r>${r("01.02.1990")}</w:p>`;
+
+  it("removes a whole line, tab and all", () => {
+    const { bytes, missing } = edit(make(birth), ["Geburtsdatum:\t01.02.1990", ""]);
+    expect(missing).toEqual([]);
+    expect(readDocxText(bytes)).toBe("Website:\texample.com");
+  });
+
+  it("changes a label and leaves the tab, the value and the formatting", () => {
+    const { bytes } = edit(make(birth), ["Geburtsdatum:\t01.02.1990", "Geboren:\t01.02.1990"]);
+    expect(readDocxText(bytes)).toBe("Website:\texample.com\nGeboren:\t01.02.1990");
+    const xml = strFromU8(unzipSync(bytes)["word/document.xml"]);
+    expect(xml).toMatch(/<w:b\/><\/w:rPr><w:t[^>]*>Geboren:<\/w:t>/);
+    expect(xml).toMatch(/<w:tab\/>/);
+  });
+
+  it("adds a line as a paragraph of its own, with the bullet of the one before", () => {
+    const bullet = `<w:p><w:pPr><w:numPr/></w:pPr>${r("Built the search.")}</w:p><w:p>${r("Skills")}</w:p>`;
+    const { bytes } = edit(make(bullet), ["Built the search.", "Built the search.\nLed a team of 3."]);
+    expect(readDocxText(bytes)).toBe("Built the search.\nLed a team of 3.\nSkills");
+    expect(strFromU8(unzipSync(bytes)["word/document.xml"]).match(/<w:numPr\/>/g)).toHaveLength(2);
+  });
+
+  it("keeps typed placeholders, and reports a quote over several lines", () => {
+    const { bytes, missing } = edit(make(`<w:p>${r("{{city}}, Germany")}</w:p><w:p>${r("Go")}</w:p>`), ["Germany", "Deutschland"], ["Germany Go", "x"]);
+    expect(missing).toEqual([1]);
+    expect(readDocxText(bytes)).toBe("{{city}}, Deutschland\nGo");
   });
 });

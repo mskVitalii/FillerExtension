@@ -233,6 +233,114 @@ export function fillDocx(bytes: Uint8Array, values: Record<string, string>, anch
   return zipSync(out, { level: 6 });
 }
 
+/** A lasting change of the CV's own text (FillerAgent's CV editor): the quote and what it becomes, "" to remove it. */
+export interface TextEdit {
+  anchor: CvAnchor;
+  text: string;
+}
+
+/** Offsets in `paragraphText` where a tab stands. */
+function tabOffsets(paragraph: Element): number[] {
+  const offsets: number[] = [];
+  let at = 0;
+  for (const el of Array.from(paragraph.getElementsByTagNameNS(W_NS, "*"))) {
+    if (owningParagraph(el) !== paragraph) continue;
+    if (el.localName === "t") at += (el.textContent ?? "").length;
+    else if (el.localName === "tab" && (el.parentNode as Element | null)?.localName === "r") offsets.push(at);
+  }
+  return offsets;
+}
+
+/** Puts `value` in place of `start…end` of the paragraph's text; what both share at the edges keeps its formatting. */
+function replaceRange(paragraph: Element, start: number, end: number, value: string): void {
+  const nodes = paragraphTextNodes(paragraph);
+  const old = nodes.map((t) => t.textContent ?? "").join("").slice(start, end);
+  let head = 0;
+  while (head < old.length && head < value.length && old[head] === value[head]) head++;
+  let tail = 0;
+  while (tail < old.length - head && tail < value.length - head && old[old.length - 1 - tail] === value[value.length - 1 - tail]) tail++;
+  const from = start + head;
+  const to = end - tail;
+  const insert = value.slice(head, value.length - tail);
+  let offset = 0;
+  let placed = !insert;
+  for (const t of nodes) {
+    const text = t.textContent ?? "";
+    const nodeStart = offset;
+    offset += text.length;
+    const cutFrom = Math.max(from, nodeStart) - nodeStart;
+    const cutTo = Math.min(to, offset) - nodeStart;
+    // A pure insertion goes to the end of the run it follows.
+    const here = !placed && (to > from ? cutTo > cutFrom : from >= nodeStart && from <= offset && text.length > 0);
+    if (cutTo <= cutFrom && !here) continue;
+    const at = Math.min(cutFrom, text.length);
+    setText(t, text.slice(0, at) + (here ? insert : "") + text.slice(Math.max(at, cutTo)));
+    if (here) placed = true;
+  }
+}
+
+function editParagraph(paragraph: Element, start: number, end: number, value: string): void {
+  const full = paragraphText(paragraph);
+  const [firstLine, ...moreLines] = value.split("\n");
+  const atEnd = !full.slice(end).trim();
+  // Further lines of a whole ending become paragraphs of their own (a new bullet); inside a line there's no room for them.
+  const line = atEnd ? firstLine : value.replace(/\s*\n\s*/g, " ");
+  const tabs = tabOffsets(paragraph).filter((t) => t > start && t < end);
+  const segments = line.split("\t");
+  if (tabs.length > 0 && segments.length === tabs.length + 1) {
+    const bounds = [start, ...tabs, end];
+    for (let i = segments.length - 1; i >= 0; i--) replaceRange(paragraph, bounds[i], bounds[i + 1], segments[i]);
+  } else replaceRange(paragraph, start, end, segments.filter((s) => s.trim() || segments.length === 1).join(" "));
+
+  if (atEnd && moreLines.some((l) => l.trim())) {
+    const model = [...paragraphTextNodes(paragraph)].reverse().find((t) => (t.textContent ?? "").trim()) ?? paragraphTextNodes(paragraph)[0];
+    let run: Element | null = model;
+    while (run && run.localName !== "r") run = run.parentElement;
+    const pPr = Array.from(paragraph.children).find((c) => c.localName === "pPr");
+    let last = paragraph;
+    for (const text of moreLines.filter((l) => l.trim())) {
+      const doc = paragraph.ownerDocument;
+      const next = doc.createElementNS(W_NS, "w:p");
+      if (pPr) next.append(pPr.cloneNode(true));
+      const newRun = doc.createElementNS(W_NS, "w:r");
+      const rPr = run && Array.from(run.children).find((c) => c.localName === "rPr");
+      if (rPr) newRun.append(rPr.cloneNode(true));
+      const t = doc.createElementNS(W_NS, "w:t");
+      setText(t, text.replace(/\t/g, " "));
+      newRun.append(t);
+      next.append(newRun);
+      last.after(next);
+      last = next;
+    }
+  }
+
+  // Nothing left of the line: the line goes too, unless it holds a picture or is its cell's only one.
+  const holds = ["drawing", "pict", "object", "sectPr"].some((name) => paragraph.getElementsByTagNameNS(W_NS, name).length > 0);
+  const siblings = Array.from(paragraph.parentElement?.children ?? []).filter((c) => c.localName === "p");
+  if (full.trim() && !paragraphText(paragraph).trim() && !holds && siblings.length > 1) paragraph.remove();
+}
+
+/** The document with its own text changed; `missing`: the edits (by index) with no place inside one paragraph. */
+export function editDocxText(bytes: Uint8Array, edits: TextEdit[]): { bytes: Uint8Array; missing: number[] } {
+  const parts = readParts(bytes);
+  const places = placeAnchors(parts, Object.fromEntries(edits.map((e, i) => [String(i), e.anchor])));
+  const found = new Set<number>();
+  const out: Record<string, Uint8Array> = { ...parts };
+  for (const [path, inPart] of places) {
+    const xml = strFromU8(parts[path]);
+    const doc = parseXml(xml);
+    const all = paragraphs(doc);
+    for (const [index, list] of inPart) {
+      for (const place of [...list].sort((a, b) => b.start - a.start)) {
+        found.add(Number(place.name));
+        editParagraph(all[index], place.start, place.end, edits[Number(place.name)].text);
+      }
+    }
+    out[path] = strToU8(serializeXml(doc, xml));
+  }
+  return { bytes: zipSync(out, { level: 6 }), missing: edits.map((_, i) => i).filter((i) => !found.has(i)) };
+}
+
 /**
  * A paragraph's `<w:t>` nodes grouped into stretches of one formatting: a run with other properties,
  * a tab, a break or a picture starts a new one.

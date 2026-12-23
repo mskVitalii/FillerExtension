@@ -178,8 +178,9 @@ export function latexAnchorNames(project: LatexProject, anchors: Record<string, 
 }
 
 /** The project with the anchored quotes replaced by their values, escaped as plain text; one without a value stays. */
-export function fillLatexAnchors(project: LatexProject, values: Record<string, string>, anchors: Record<string, CvAnchor>): LatexProject {
-  const wanted = Object.fromEntries(Object.entries(anchors).filter(([name]) => values[name]?.trim()));
+export function fillLatexAnchors(project: LatexProject, values: Record<string, string>, anchors: Record<string, CvAnchor>, options: { edit?: boolean } = {}): LatexProject {
+  // `edit`: a lasting change of the text, where an empty value removes the quote.
+  const wanted = Object.fromEntries(Object.entries(anchors).filter(([name]) => options.edit || values[name]?.trim()));
   const files = new Map(project.files);
   for (const [path, places] of placeLatexAnchors(project, wanted)) {
     let source = decodeUtf8(files.get(path)!);
