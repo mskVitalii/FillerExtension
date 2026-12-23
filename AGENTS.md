@@ -233,6 +233,11 @@ the variants) or `free` (the variants are only examples). A newly found placehol
 also filled offline straight from the posting (`valueFromJob`). The format comes from the file
 (`cvFormat` in `cv-template/repository.ts`), and the template's text is always `CvMeta.text`:
 
+A variable can also have an `anchor` instead of a typed placeholder: a piece of the CV's own text,
+quoted with what stands around it (`features/cv-template/anchor.ts`). FillerAgent's CV editor makes
+these; `templateForCv` shows them as `{{name}}` and every renderer replaces the quoted text. An
+anchored place is never left empty (`valueOrOriginal`), and `off` ones are ignored.
+
 - **`.docx` CV (`docx`).** `features/cv-template/docx.ts` (fflate + DOMParser) rewrites only the
   `<w:t>` text of the placeholders. It handles placeholders that Word split across runs, and
   every other part of the package stays byte-identical. No in-browser library turns that `.docx`

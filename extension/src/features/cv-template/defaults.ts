@@ -84,7 +84,8 @@ export const KNOWN_VARIABLES: KnownVariable[] = [
 ];
 
 function known(name: string): KnownVariable | undefined {
-  const key = name.toLowerCase();
+  // "keywords_2": a second place for the same thing.
+  const key = name.toLowerCase().replace(/_\d+$/, "");
   return KNOWN_VARIABLES.find((variable) => variable.names.includes(key));
 }
 
