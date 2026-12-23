@@ -6,3 +6,6 @@ dist/
 .DS_Store
 .playwright-mcp/
 package-lock.json
+
+# Personal cover-letter notes (contact details, salary) — never commit
+/x_*.md
