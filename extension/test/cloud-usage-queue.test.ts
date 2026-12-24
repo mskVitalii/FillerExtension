@@ -241,12 +241,49 @@ describe("a server that can't be reached", () => {
   });
 });
 
+describe("when it was sent", () => {
+  it("goes with the report: sent in January, counted in February, still January's", async () => {
+    vi.setSystemTime(new Date("2027-01-31T22:50:00Z"));
+    const q = start();
+    const { hold } = await q.hold(JOB);
+    cloud.before = () => new Response("", { status: 503 });
+    await applied(q, JOB, hold);
+    await applied(q, JOB2);
+    await q.flush();
+    cloud.before = () => undefined;
+    vi.setSystemTime(new Date("2027-02-02T09:00:00Z"));
+    await start().flush(); // restarted meanwhile
+    expect(cloud.sentAt.get(`ann/${await usageIdForUrl(JOB)}`)).toBe("2027-01-31T22:50:01.000Z");
+    expect(cloud.sentAt.get(`ann/${await usageIdForUrl(JOB2)}`)).toBe("2027-01-31T22:50:02.000Z");
+  });
+
+  it("a time that can't be read is left out rather than losing the application", async () => {
+    const q = start();
+    await q.record({ url: JOB, at: "yesterday", label: "x" });
+    await q.flush();
+    expect([...cloud.sentAt.values()]).toEqual([undefined]);
+  });
+
+  it("a server too old for it: nothing is dropped, and it is counted once the server is updated", async () => {
+    // What it answers: axum's own 422, in plain text.
+    cloud.before = (_call, body) => (body && "sent_at" in body ? new Response("Failed to deserialize the JSON body: unknown field `sent_at`", { status: 422 }) : undefined);
+    const q = start();
+    await applied(q, JOB);
+    await q.flush();
+    expect(await q.status()).toMatchObject({ waiting: 1, refused: [] });
+    cloud.before = () => undefined;
+    later(HOUR);
+    await q.flush();
+    expect(cloud.of("ann")).toHaveLength(1);
+  });
+});
+
 describe("a refusal that won't pass", () => {
   it.each([
     [400, "invalid"],
     [403, "forbidden"],
     [409, "conflict"],
-  ])("%i: kept and shown, never sent again, and the rest goes on", async (status, code) => {
+  ])("%i: kept and shown, tried a few times over weeks, and the rest goes on", async (status, code) => {
     const bad = await usageIdForUrl(JOB);
     cloud.before = (_call, body) => (body?.id === bad ? FakeCloud.no(status, code) : undefined);
     const q = start();
@@ -257,10 +294,30 @@ describe("a refusal that won't pass", () => {
     expect((await q.status()).refused).toMatchObject([{ label: JOB, refused: { status, code } }]);
     expect(log.join()).toContain(String(status));
     const calls = cloud.calls.length;
-    later(48 * HOUR);
+    later(23 * HOUR);
+    await q.flush();
+    await q.retryNow();
     await q.flush();
     expect(cloud.calls).toHaveLength(calls);
+    for (let day = 0; day < 60; day++) {
+      later(24 * HOUR);
+      await q.flush();
+    }
+    expect(cloud.calls).toHaveLength(calls + 4);
     expect(await q.nextAttempt()).toBeNull();
+    expect((await q.status()).refused).toHaveLength(1);
+  });
+
+  it("is counted after all once the side that was at fault is updated", async () => {
+    cloud.before = () => FakeCloud.no(400, "bad_request");
+    const q = start();
+    await applied(q, JOB);
+    await q.flush();
+    cloud.before = () => undefined;
+    later(25 * HOUR);
+    await q.flush();
+    expect(cloud.of("ann")).toHaveLength(1);
+    expect(await q.status()).toEqual({ waiting: 0, refused: [] });
   });
 });
 

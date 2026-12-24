@@ -14,17 +14,18 @@ export interface UsageEntry {
   id: string;
   /** The account it belongs to; null = made before anybody ever signed in here, taken over by the first who does. */
   owner: string | null;
+  /** When it went out, not when it was queued: the server puts it into that month. */
   at: string;
   /** "Position, Company" for the person's eyes. Never sent. */
   label: string;
   /** The place kept for it on the server before it was sent, if any. */
   hold?: string;
-  /** Not before then: the plan is used up. */
+  /** Not before then: the plan is used up, or it was refused. */
   nextAt?: number;
   /** How often sending it ended without an answer; those go last, so one the server chokes on can't block the rest. */
   tries?: number;
-  /** The server refused it for good. Kept to be seen, never sent again. */
-  refused?: { status: number; code: string; message: string; at: string };
+  /** The server's "no". Kept to be seen, and tried a few more times: either side may have been at fault and updated since. */
+  refused?: { status: number; code: string; message: string; at: string; times: number };
 }
 
 export interface UsageState {
@@ -69,6 +70,9 @@ const HOLD_TIMEOUT_MS = 3_000;
 const FIRST_PAUSE_MS = 30_000;
 const LONGEST_PAUSE_MS = 60 * 60_000;
 const LIMIT_PAUSE_MS = 6 * 60 * 60_000;
+/** A refused one goes again after 1, 2, 4 and 8 days, and then never. */
+const REFUSED_PAUSE_MS = 24 * 60 * 60_000;
+const REFUSED_TIMES = 5;
 const KEEP_COUNTED = 5_000;
 
 const keyOf = (owner: string | null, id: string) => `${owner ?? ""}/${id}`;
@@ -167,7 +171,7 @@ export class UsageQueue {
     await this.deps.store.update((s) => {
       s.failures = 0;
       s.nextAt = 0;
-      for (const e of Object.values(s.entries)) delete e.nextAt;
+      for (const e of Object.values(s.entries)) if (!e.refused) delete e.nextAt;
     });
   }
 
@@ -224,10 +228,14 @@ export class UsageQueue {
         if (outcome === "counted") {
           delete s.entries[key];
           s.counted = [...s.counted.filter((k) => k !== key), key].slice(-KEEP_COUNTED);
-        } else if (e && outcome === "limit") e.nextAt = Date.now() + LIMIT_PAUSE_MS * (0.5 + Math.random() / 2);
-        else if (e && typeof outcome === "object") {
+        } else if (e && outcome === "limit") {
+          delete e.refused;
+          e.nextAt = Date.now() + LIMIT_PAUSE_MS * (0.5 + Math.random() / 2);
+        }        else if (e && typeof outcome === "object") {
           const { status, code, message } = outcome.refused;
-          e.refused = { status, code, message, at: new Date().toISOString() };
+          const times = (e.refused?.times ?? 0) + 1;
+          e.refused = { status, code, message, at: new Date().toISOString(), times };
+          e.nextAt = Date.now() + REFUSED_PAUSE_MS * 2 ** (times - 1);
         }
       });
       if (typeof outcome === "object") {
@@ -238,8 +246,11 @@ export class UsageQueue {
   }
 
   private async report(base: string, session: CloudSession, e: UsageEntry): Promise<Outcome> {
+    const time = Date.parse(e.at);
+    // Better counted without its time than refused for it.
+    const sent = Number.isNaN(time) ? {} : { sent_at: new Date(time).toISOString() };
     if (e.hold === e.id) {
-      const outcome = outcomeOf(await cloudCall(base, "POST", `/v1/usage/holds/${e.hold}/commit`, { session }), e.id);
+      const outcome = outcomeOf(await cloudCall(base, "POST", `/v1/usage/holds/${e.hold}/commit`, { session, body: sent }), e.id);
       // Never arrived, already released, or cleared away: then it is counted without a hold. An expired one still counts.
       if (typeof outcome === "string" || "later" in outcome || (outcome.refused.status !== 404 && outcome.refused.status !== 409)) return outcome;
     } else if (e.hold) {
@@ -247,7 +258,7 @@ export class UsageQueue {
       const freed = await cloudCall(base, "DELETE", `/v1/usage/holds/${e.hold}`, { session });
       if (freed.kind === "unreachable") return { later: freed };
     }
-    return outcomeOf(await cloudCall(base, "POST", "/v1/usage/events", { session, body: { id: e.id, meter: "applications", quantity: 1 } }), e.id);
+    return outcomeOf(await cloudCall(base, "POST", "/v1/usage/events", { session, body: { id: e.id, meter: "applications", quantity: 1, ...sent } }), e.id);
   }
 
   private async failed(answer: Extract<CloudAnswer, { kind: "unreachable" }>, key?: string): Promise<void> {
@@ -261,7 +272,7 @@ export class UsageQueue {
 }
 
 function mine(state: UsageState, session: CloudSession): UsageEntry[] {
-  return Object.values(state.entries).filter((e) => !e.refused && (e.owner === null || e.owner === session.userId));
+  return Object.values(state.entries).filter((e) => (e.refused?.times ?? 0) < REFUSED_TIMES && (e.owner === null || e.owner === session.userId));
 }
 
 function outcomeOf(r: CloudAnswer, id: string): Outcome {

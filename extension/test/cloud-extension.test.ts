@@ -90,6 +90,24 @@ describe("the extension and Filler Cloud", () => {
     expect(cloud.of("ann")).toHaveLength(1);
   });
 
+  it("marked in January, sent after an outage in February: reported as January's", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-31T23:58:00Z") });
+    try {
+      signedIn("ann");
+      const { reportApplied, usageQueue } = await import("@/features/cloud/usage");
+      cloud.before = () => Promise.reject(new TypeError("offline"));
+      await reportApplied(JOB);
+      await usageQueue.flush();
+      cloud.before = () => undefined;
+      vi.setSystemTime(new Date("2027-02-01T08:00:00Z"));
+      vi.resetModules(); // Chrome was closed in between
+      await (await import("@/features/cloud/usage")).usageQueue.flush();
+      expect([...cloud.sentAt.values()]).toEqual(["2027-01-31T23:58:00.000Z"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("one from before the feature is not reported when it is marked again", async () => {
     signedIn("ann");
     const { reportApplied, usageQueue } = await import("@/features/cloud/usage");

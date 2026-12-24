@@ -6,6 +6,8 @@ export class FakeCloud {
   readonly url = "https://cloud.test";
   /** `user/id` of everything counted. */
   counted: string[] = [];
+  /** `user/id` → the `sent_at` it was counted with. */
+  sentAt = new Map<string, string | undefined>();
   holds = new Map<string, { status: "held" | "released" | "committed"; expires: number }>();
   limit = Infinity;
   /** token → account */
@@ -34,7 +36,7 @@ export class FakeCloud {
     const body = init.body ? (JSON.parse(String(init.body)) as { id: string }) : null;
     const instead = await this.before(call, body);
     if (instead) return instead;
-    const answer = this.answer(call, new Headers(init.headers), body);
+    const answer = this.answer(call, new Headers(init.headers), body as (typeof body & { sent_at?: string }) | null);
     if (this.loseAnswer) throw new TypeError("connection reset");
     return answer;
   };
@@ -47,16 +49,22 @@ export class FakeCloud {
     return [...this.holds].filter(([k, h]) => k.startsWith(`${user}/`) && h.status === "held" && h.expires > Date.now()).length;
   }
 
-  private answer(call: string, headers: Headers, body: { id: string } | null): Response {
+  private answer(call: string, headers: Headers, body: { id: string; sent_at?: string } | null): Response {
     const user = this.tokens.get(headers.get("Authorization")?.replace("Bearer ", "") ?? "");
     if (!user) return FakeCloud.no(401, "unauthorized");
     if (headers.get("X-Filler-User") !== user) return FakeCloud.no(421, "other_account");
     const room = () => this.of(user).length + this.open(user) < this.limit;
     const count = (id: string) => {
       const repeated = this.counted.includes(`${user}/${id}`);
-      if (!repeated) this.counted.push(`${user}/${id}`);
+      if (!repeated) {
+        this.counted.push(`${user}/${id}`);
+        this.sentAt.set(`${user}/${id}`, body?.sent_at);
+      }
       return repeated;
     };
+    const known = call.endsWith("/commit") ? ["sent_at"] : ["id", "meter", "quantity", ...(call.endsWith("/events") ? ["sent_at"] : [])];
+    if (body && Object.keys(body).some((k) => !known.includes(k))) return new Response("unknown field", { status: 422 });
+    if (body?.sent_at !== undefined && Number.isNaN(Date.parse(body.sent_at))) return FakeCloud.no(400, "bad_request");
     if (call === "GET /v1/entitlements") {
       const remaining = Number.isFinite(this.limit) ? Math.max(0, this.limit - this.of(user).length - this.open(user)) : null;
       return Response.json({ meters: { applications: { remaining } } });
