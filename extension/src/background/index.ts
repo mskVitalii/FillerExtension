@@ -3,6 +3,7 @@ import { handleContextMenuClick, registerContextMenu } from "./context-menu";
 import { cancelElementPicker, routeMessage } from "./router";
 import { ensureContentScript } from "./inject-content-script";
 import { clearTabState } from "@/features/storage/session";
+import { registerCloud } from "./cloud";
 import { registerUpdateCheck } from "./updates";
 import { isLinkedInCollectorSettingsChange, syncLinkedInCollector } from "@/features/linkedin-collector/registration";
 
@@ -47,6 +48,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // Version check against GitHub releases (or the Web Store) + the NEW badge — docs/updates.md.
 registerUpdateCheck();
+
+// Sends the applications queued for Filler Cloud, if this build has a server.
+registerCloud();
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   void handleContextMenuClick(info, tab);

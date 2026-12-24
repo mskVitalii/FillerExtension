@@ -47,6 +47,7 @@ import {
   type CoverLetterRun,
   type CvAdaptEntry,
 } from "@/features/storage/session";
+import { reportApplied } from "@/features/cloud/usage";
 import { getApplicationByUrl, markJobApplied, saveCoverLetterDraft } from "@/features/applications/repository";
 import { formatDuration } from "@/features/applications/day-timeline";
 import type { Application } from "@/types/application";
@@ -562,6 +563,7 @@ export function MainView({
     setMarkingApplied(true);
     setError(null);
     try {
+      await reportApplied(job, existingApplication?.timing?.submittedAt);
       const saved = await markJobApplied(job, await getWorkStart(job.url));
       if (saved) setExistingApplication(saved);
       void recordUrlActivation(job.url);

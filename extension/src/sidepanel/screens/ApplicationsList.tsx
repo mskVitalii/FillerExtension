@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { reportApplied, reportNotApplied } from "@/features/cloud/usage";
 import { useI18n, useT } from "@/i18n/react";
 import { ArrowLeft, Bug, Download, ExternalLink, Eye, GraduationCap, Loader2, Search, Trash2 } from "lucide-react";
 import type { Job } from "@/types/job";
@@ -190,6 +191,8 @@ export function ApplicationsList({ onBack, onOpenInterviewPrep }: ApplicationsLi
 
   async function handleStatusChange(app: Application, status: ApplicationStatus) {
     setApplications((apps) => apps.map((a) => (a.id === app.id ? { ...a, status } : a)));
+    if (status === "applied") await reportApplied(app, app.timing?.submittedAt);
+    else if (status === "draft") await reportNotApplied(app.url);
     const updated = await setApplicationStatus(app.id, status, await getWorkStart(app.url));
     // "applied" may have just recorded its timing.
     if (updated) setApplications((apps) => apps.map((a) => (a.id === app.id ? updated : a)));
