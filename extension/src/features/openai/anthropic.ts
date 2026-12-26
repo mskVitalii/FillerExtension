@@ -123,9 +123,12 @@ function textOf(content: { type: string; text?: string }[]): string {
     .join("");
 }
 
-function assertNotRefused(message: { stop_reason: string | null; stop_details?: { category?: string | null } | null }): void {
+function assertNotRefused(message: Pick<Anthropic.Beta.BetaMessage, "stop_reason" | "stop_details">): void {
   if (message.stop_reason === "refusal") {
-    throw new ClaudeError(`Claude declined the request${message.stop_details?.category ? ` (${message.stop_details.category})` : ""}.`);
+    // Newer SDKs type `stop_details` as a union; only a refusal's details have a category.
+    const details = message.stop_details;
+    const category = details && "category" in details ? details.category : null;
+    throw new ClaudeError(`Claude declined the request${category ? ` (${category})` : ""}.`);
   }
 }
 
