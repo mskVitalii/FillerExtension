@@ -24,6 +24,18 @@ describe("stripEmDashes", () => {
     expect(stripEmDashes("we scaled it —")).toBe("we scaled it");
   });
 
+  it("keeps the comma after a salutation and a closing", () => {
+    const letter = "Dear Hiring Team,\n\nI build tools.\n\nKind regards,\nMax";
+    expect(stripEmDashes(letter)).toBe(letter);
+    expect(stripEmDashes("Sehr geehrte Frau Muster,  \n\nText")).toBe("Sehr geehrte Frau Muster,\n\nText");
+  });
+
+  it("drops a dash at the end of any line without leaving a comma", () => {
+    expect(stripEmDashes("we scaled it —\nand more")).toBe("we scaled it\nand more");
+    expect(stripEmDashes("we scaled it, — \nand more")).toBe("we scaled it\nand more");
+    expect(stripEmDashes("we scaled it -- \nand – \nmore")).toBe("we scaled it\nand\nmore");
+  });
+
   it("converts a ' -- ' substitute", () => {
     expect(stripEmDashes("small team -- big impact")).toBe("small team, big impact");
   });

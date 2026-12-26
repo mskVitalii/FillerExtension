@@ -35,6 +35,8 @@ export const HOUSE_STYLE_RULES = `Write like a specific person, not an AI assist
 export function stripEmDashes(text: string): string {
   return (
     text
+      // a dash at the very end of a line has nothing to join: drop it, with the comma before it
+      .replace(/(?:[ \t]*,)?(?:[ \t]*[—―]|[ \t]+(?:--|–)[ \t])[ \t—―]*$/gm, "")
       // "word — word", "word—word", or a stray bar → comma
       .replace(/[ \t]*[—―][ \t]*/g, ", ")
       // " -- " used as an em-dash substitute
@@ -48,8 +50,6 @@ export function stripEmDashes(text: string): string {
       .replace(/^[ \t]*,[ \t]*/gm, "")
       .replace(/([([{])[ \t]*,[ \t]*/g, "$1")
       .replace(/[ \t]*,[ \t]*([)\]}])/g, "$1")
-      // a dash at the very end of a line leaves a dangling comma — drop it
-      .replace(/,[ \t]*$/gm, "")
       .replace(/[ \t]+$/gm, "")
   );
 }
