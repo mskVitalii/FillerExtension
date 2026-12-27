@@ -43,7 +43,7 @@ const PASSING = new Set([408, 425, 429]);
 
 export async function cloudCall(
   base: string,
-  method: "GET" | "POST" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   options: { body?: unknown; session?: CloudSession; timeoutMs?: number } = {},
 ): Promise<CloudAnswer> {

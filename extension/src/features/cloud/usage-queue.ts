@@ -20,7 +20,7 @@ export interface UsageEntry {
   label: string;
   /** The place kept for it on the server before it was sent, if any. */
   hold?: string;
-  /** Not before then: the plan is used up, or it was refused. */
+  /** Not before then: it was refused. */
   nextAt?: number;
   /** How often sending it ended without an answer; those go last, so one the server chokes on can't block the rest. */
   tries?: number;
@@ -69,7 +69,6 @@ export interface UsageHold {
 const HOLD_TIMEOUT_MS = 3_000;
 const FIRST_PAUSE_MS = 30_000;
 const LONGEST_PAUSE_MS = 60 * 60_000;
-const LIMIT_PAUSE_MS = 6 * 60 * 60_000;
 /** A refused one goes again after 1, 2, 4 and 8 days, and then never. */
 const REFUSED_PAUSE_MS = 24 * 60 * 60_000;
 const REFUSED_TIMES = 5;
@@ -83,7 +82,7 @@ export function pauseMs(failures: number, retryAfter = 0, random = Math.random()
   return Math.max(full * (0.5 + random / 2), retryAfter * (1 + random / 10));
 }
 
-type Outcome = "counted" | "limit" | "signed-out" | { refused: Extract<CloudAnswer, { kind: "refused" }> } | { later: Extract<CloudAnswer, { kind: "unreachable" }> };
+type Outcome = "counted" | "signed-out" | { refused: Extract<CloudAnswer, { kind: "refused" }> } | { later: Extract<CloudAnswer, { kind: "unreachable" }> };
 
 export class UsageQueue {
   private running: Promise<void> | null = null;
@@ -171,7 +170,6 @@ export class UsageQueue {
     await this.deps.store.update((s) => {
       s.failures = 0;
       s.nextAt = 0;
-      for (const e of Object.values(s.entries)) if (!e.refused) delete e.nextAt;
     });
   }
 
@@ -228,10 +226,7 @@ export class UsageQueue {
         if (outcome === "counted") {
           delete s.entries[key];
           s.counted = [...s.counted.filter((k) => k !== key), key].slice(-KEEP_COUNTED);
-        } else if (e && outcome === "limit") {
-          delete e.refused;
-          e.nextAt = Date.now() + LIMIT_PAUSE_MS * (0.5 + Math.random() / 2);
-        } else if (e && typeof outcome === "object") {
+        } else if (e) {
           const { status, code, message } = outcome.refused;
           const times = (e.refused?.times ?? 0) + 1;
           e.refused = { status, code, message, at: new Date().toISOString(), times };
@@ -254,7 +249,7 @@ export class UsageQueue {
       // Never arrived, already released, or cleared away: then it is counted without a hold. An expired one still counts.
       if (typeof outcome === "string" || "later" in outcome || (outcome.refused.status !== 404 && outcome.refused.status !== 409)) return outcome;
     } else if (e.hold) {
-      // It only kept the place; free it, or the count below may find no room.
+      // It only kept the place; free it, or the count below may find nothing left and be marked as beyond.
       const freed = await cloudCall(base, "DELETE", `/v1/usage/holds/${e.hold}`, { session });
       if (freed.kind === "unreachable") return { later: freed };
     }
@@ -279,6 +274,5 @@ function outcomeOf(r: CloudAnswer, id: string): Outcome {
   if (r.kind === "unreachable") return { later: r };
   if (r.kind === "ok") return r.body.id === id ? "counted" : { later: { kind: "unreachable", reason: "not an answer of Filler Cloud" } };
   if (r.status === 401 || r.status === 421) return "signed-out";
-  if (r.status === 402) return "limit";
   return { refused: r };
 }

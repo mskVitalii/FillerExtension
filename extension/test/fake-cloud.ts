@@ -1,6 +1,6 @@
 /**
  * Filler Cloud's counting as `fetch` sees it (FillerCloud `src/usage.rs`): ids are per account and count once, a hold ends
- * after an hour, a commit counts even past the limit, an event doesn't. Also used by FillerAgent's tests.
+ * after an hour, what was sent always counts, past what is left as `beyond`. Also used by FillerAgent's tests.
  */
 export class FakeCloud {
   readonly url = "https://cloud.test";
@@ -10,6 +10,13 @@ export class FakeCloud {
   sentAt = new Map<string, string | undefined>();
   holds = new Map<string, { status: "held" | "released" | "committed"; expires: number }>();
   limit = Infinity;
+  /** Bought ones left, for everybody. */
+  bought = 0;
+  /** Accounts on their own key and Drive. */
+  own = new Set<string>();
+  /** `user/id` of what took nothing from the allowance: sent past it, or on one's own key. */
+  beyond = new Set<string>();
+  unlimited = new Set<string>();
   /** token → account */
   tokens = new Map<string, string>();
   calls: string[] = [];
@@ -36,7 +43,7 @@ export class FakeCloud {
     const body = init.body ? (JSON.parse(String(init.body)) as { id: string }) : null;
     const instead = await this.before(call, body);
     if (instead) return instead;
-    const answer = this.answer(call, new Headers(init.headers), body as (typeof body & { sent_at?: string }) | null);
+    const answer = this.answer(call, new Headers(init.headers), body as (typeof body & { sent_at?: string; plan?: string }) | null);
     if (this.loseAnswer) throw new TypeError("connection reset");
     return answer;
   };
@@ -49,36 +56,45 @@ export class FakeCloud {
     return [...this.holds].filter(([k, h]) => k.startsWith(`${user}/`) && h.status === "held" && h.expires > Date.now()).length;
   }
 
-  private answer(call: string, headers: Headers, body: { id: string; sent_at?: string } | null): Response {
+  private answer(call: string, headers: Headers, body: { id: string; sent_at?: string; plan?: string } | null): Response {
     const user = this.tokens.get(headers.get("Authorization")?.replace("Bearer ", "") ?? "");
     if (!user) return FakeCloud.no(401, "unauthorized");
     if (headers.get("X-Filler-User") !== user) return FakeCloud.no(421, "other_account");
-    const room = () => this.of(user).length + this.open(user) < this.limit;
-    const count = (id: string) => {
-      const repeated = this.counted.includes(`${user}/${id}`);
+    const left = () => Math.max(0, this.limit + this.bought - this.counted.filter((k) => k.startsWith(`${user}/`) && !this.beyond.has(k) && !this.unlimited.has(k)).length - this.open(user));
+    const count = (id: string, hasPlace: boolean) => {
+      const key = `${user}/${id}`;
+      const repeated = this.counted.includes(key);
       if (!repeated) {
-        this.counted.push(`${user}/${id}`);
-        this.sentAt.set(`${user}/${id}`, body?.sent_at);
+        if (this.own.has(user)) this.unlimited.add(key);
+        else if (!hasPlace && left() === 0) this.beyond.add(key);
+        this.counted.push(key);
+        this.sentAt.set(key, body?.sent_at);
       }
-      return repeated;
+      return { repeated, beyond: this.beyond.has(key) ? 1 : 0 };
     };
-    const known = call.endsWith("/commit") ? ["sent_at"] : ["id", "meter", "quantity", ...(call.endsWith("/events") ? ["sent_at"] : [])];
+    const entitlements = () => {
+      const byo = this.own.has(user);
+      const remaining = byo || !Number.isFinite(this.limit) ? null : left();
+      return Response.json({ plan: byo ? "own" : "free", byo, meters: { applications: { remaining, extra: this.bought } } });
+    };
+    const known = call.endsWith("/commit") ? ["sent_at"] : call === "PUT /v1/plan" ? ["plan"] : ["id", "meter", "quantity", ...(call.endsWith("/events") ? ["sent_at"] : [])];
     if (body && Object.keys(body).some((k) => !known.includes(k))) return new Response("unknown field", { status: 422 });
     if (body?.sent_at !== undefined && Number.isNaN(Date.parse(body.sent_at))) return FakeCloud.no(400, "bad_request");
-    if (call === "GET /v1/entitlements") {
-      const remaining = Number.isFinite(this.limit) ? Math.max(0, this.limit - this.of(user).length - this.open(user)) : null;
-      return Response.json({ meters: { applications: { remaining } } });
+    if (call === "GET /v1/entitlements") return entitlements();
+    if (call === "PUT /v1/plan") {
+      if (body?.plan !== "own" && body?.plan !== "free") return FakeCloud.no(400, "bad_request");
+      this.own[body.plan === "own" ? "add" : "delete"](user);
+      return entitlements();
     }
     if (call === "POST /v1/auth/logout") return new Response(null, { status: 204 });
     if (call === "POST /v1/usage/events") {
-      const known = this.counted.includes(`${user}/${body!.id}`);
-      if (!known && !room()) return FakeCloud.no(402, "limit_reached");
-      return Response.json({ id: body!.id, status: "counted", repeated: count(body!.id) }, { status: known ? 200 : 201 });
+      const counted = count(body!.id, false);
+      return Response.json({ id: body!.id, status: "counted", ...counted }, { status: counted.repeated ? 200 : 201 });
     }
     if (call === "POST /v1/usage/holds") {
       const hold = this.holds.get(`${user}/${body!.id}`);
       if (hold) return hold.status === "committed" || (hold.status === "held" && hold.expires > Date.now()) ? Response.json({ id: body!.id, status: hold.status }) : FakeCloud.no(409, "conflict");
-      if (!room()) return FakeCloud.no(402, "limit_reached");
+      if (!this.own.has(user) && left() === 0) return FakeCloud.no(402, "limit_reached");
       this.holds.set(`${user}/${body!.id}`, { status: "held", expires: Date.now() + 60 * 60_000 });
       return Response.json({ id: body!.id, status: "held" }, { status: 201 });
     }
@@ -87,8 +103,9 @@ export class FakeCloud {
     if (!m || !hold) return FakeCloud.no(404, "not_found");
     if (m[3]) {
       if (hold.status === "released") return FakeCloud.no(409, "conflict");
+      const hasPlace = hold.status === "held" && hold.expires > Date.now();
       hold.status = "committed";
-      return Response.json({ id: m[2], status: "committed", repeated: count(m[2]) });
+      return Response.json({ id: m[2], status: "committed", ...count(m[2], hasPlace) });
     }
     if (hold.status === "committed") return FakeCloud.no(409, "conflict");
     hold.status = "released";

@@ -3,8 +3,9 @@ import { useT } from "@/i18n/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { CLOUD_KEYS, cloudLogin, cloudServer, cloudSession, cloudUrl, setCloudServer, signInToCloud, signOutOfCloud, usageQueue } from "@/features/cloud/usage";
+import { CLOUD_KEYS, cloudLogin, cloudServer, cloudSession, cloudUrl, currentPlan, setCloudServer, signInToCloud, signOutOfCloud, switchPlan, usageQueue } from "@/features/cloud/usage";
 import type { CloudSession, DeviceLogin } from "@/features/cloud/client";
+import type { CloudPlan } from "@/features/cloud/plan";
 import type { UsageEntry } from "@/features/cloud/usage-queue";
 
 /** Settings → Filler account. */
@@ -44,6 +45,7 @@ export function CloudCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         {session && <p>{session.email}</p>}
+        {session && <Plan key={session.token} waiting={usage.waiting} />}
         {!session && login && <p>{t("cloud.waiting", { code: login.userCode })}</p>}
         {usage.waiting > 0 && <p className="text-muted-foreground">{t("cloud.unsent", { count: usage.waiting })}</p>}
         {usage.refused.map((e) => (
@@ -64,6 +66,54 @@ export function CloudCard() {
         <CloudServer />
       </CardContent>
     </Card>
+  );
+}
+
+/** What is left, and the switch to one's own key and Drive. Nothing while the server doesn't answer. */
+function Plan({ waiting }: { waiting: number }) {
+  const t = useT();
+  const [plan, setPlan] = useState<CloudPlan | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  // Asked again once something was reported: that changes what is left.
+  useEffect(() => {
+    let gone = false;
+    void currentPlan().then((answer) => !gone && "plan" in answer && setPlan(answer.plan));
+    return () => void (gone = true);
+  }, [waiting]);
+  if (!plan) return null;
+
+  const change = async () => {
+    setBusy(true);
+    setError("");
+    const answer = await switchPlan(!plan.own);
+    setBusy(false);
+    setAsking(false);
+    if ("plan" in answer) setPlan(answer.plan);
+    else if (answer.problem === "refused") setError(answer.message);
+    else if (answer.problem === "silent") setError(t("cloud.away"));
+  };
+
+  return (
+    <>
+      <p>{plan.own ? t("cloud.own") : plan.remaining !== null && t("cloud.left", { count: plan.remaining })}</p>
+      {asking && <p>{t("cloud.boughtWait", { count: plan.bought })}</p>}
+      {plan.canSwitch && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => (!plan.own && plan.bought > 0 && !asking ? setAsking(true) : void change())}>
+            {t(asking ? "cloud.switch" : plan.own ? "cloud.toPaid" : "cloud.toOwn")}
+          </Button>
+          {asking && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+              {t("cloud.cancel")}
+            </Button>
+          )}
+        </div>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </>
   );
 }
 

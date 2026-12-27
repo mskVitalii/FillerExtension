@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cloudAddress, retryAfterMs, type CloudSession } from "@/features/cloud/client";
+import { cloudPlan, switchCloudPlan } from "@/features/cloud/plan";
 import * as policy from "@/features/cloud/limit-policy";
 import { usageIdForUrl } from "@/features/cloud/usage-id";
 import { UsageQueue, emptyUsageState, pauseMs, type UsageState } from "@/features/cloud/usage-queue";
@@ -321,33 +322,66 @@ describe("a refusal that won't pass", () => {
   });
 });
 
-describe("a used-up plan", () => {
-  it("keeps an application sent past it, tries again hours later, and doesn't hold up a commit", async () => {
+describe("no applications left", () => {
+  it("one sent without a place and one with it: both counted at once, only the first past what is left", async () => {
     cloud.limit = 1;
     const q = start();
     const { hold } = await q.hold(JOB);
     await applied(q, JOB2); // sent while the server wasn't asked
     await applied(q, JOB, hold);
     await q.flush();
-    expect(cloud.of("ann")).toEqual([await usageIdForUrl(JOB)]);
-    expect((await q.nextAttempt())! - Date.now()).toBeGreaterThanOrEqual(3 * HOUR);
-    cloud.limit = 10;
-    later(6 * HOUR);
-    await q.flush();
     expect(cloud.of("ann")).toHaveLength(2);
+    expect([...cloud.beyond]).toEqual([`ann/${await usageIdForUrl(JOB2)}`]);
+    expect(await q.status()).toEqual({ waiting: 0, refused: [] });
   });
 
-  it("doesn't stop anything: sent all the same, and reported once there is room", async () => {
+  it("doesn't stop anything: sent all the same, and reported at once", async () => {
     cloud.limit = 0;
     const q = start();
     expect(await q.hold(JOB)).toEqual({});
     await applied(q, JOB);
     await q.flush();
-    expect((await q.status()).waiting).toBe(1);
-    cloud.limit = 10;
-    later(6 * HOUR);
-    await q.flush();
     expect(cloud.of("ann")).toHaveLength(1);
+    expect(await q.status()).toEqual({ waiting: 0, refused: [] });
+  });
+});
+
+describe("own key and Drive", () => {
+  const ann = () => session!;
+
+  it("switching says what is left, before and after", async () => {
+    cloud.limit = 10;
+    cloud.bought = 48;
+    const q = start();
+    expect(await cloudPlan(ann())).toEqual({ plan: { own: false, remaining: 58, bought: 48, canSwitch: true } });
+    expect(await switchCloudPlan(q, ann(), true)).toEqual({ plan: { own: true, remaining: null, bought: 48, canSwitch: true } });
+    expect(await switchCloudPlan(q, ann(), false)).toEqual({ plan: { own: false, remaining: 58, bought: 48, canSwitch: true } });
+  });
+
+  it("what waited is reported before the switch: sent on the own key, it takes no bought one", async () => {
+    cloud.own.add("ann");
+    const q = start();
+    cloud.before = () => new Response("", { status: 503 });
+    await applied(q, JOB);
+    await q.flush();
+    cloud.before = () => undefined;
+    await switchCloudPlan(q, ann(), false);
+    expect([...cloud.unlimited]).toEqual([`ann/${await usageIdForUrl(JOB)}`]);
+  });
+
+  it("a server that is away, one that says no, and a sign-in that ended", async () => {
+    const q = start();
+    cloud.before = () => new Response("", { status: 503 });
+    expect(await switchCloudPlan(q, ann(), true)).toEqual({ problem: "silent" });
+    cloud.before = () => FakeCloud.no(409, "conflict");
+    expect(await switchCloudPlan(q, ann(), true)).toEqual({ problem: "refused", message: "conflict." });
+    cloud.before = () => FakeCloud.no(401, "unauthorized");
+    expect(await cloudPlan(ann())).toEqual({ problem: "signed-out" });
+  });
+
+  it("a plan that was given can't be left", async () => {
+    cloud.before = () => Response.json({ plan: "gift", byo: false, meters: { applications: { remaining: 5 } } });
+    expect(await cloudPlan(ann())).toEqual({ plan: { own: false, remaining: 5, bought: 0, canSwitch: false } });
   });
 });
 

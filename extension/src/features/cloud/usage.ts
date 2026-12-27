@@ -1,5 +1,6 @@
 import { BUILT_IN_ADDRESS, checkCloudAddress, cloudAddressFrom, type AddressProblem } from "./address";
 import { cloudCall, pollDeviceLogin, startDeviceLogin, type CloudSession, type DeviceLogin } from "./client";
+import { cloudPlan, switchCloudPlan, type PlanAnswer } from "./plan";
 import { UsageQueue, emptyUsageState, type UsageState, type UsageStore } from "./usage-queue";
 
 /**
@@ -100,6 +101,19 @@ export async function reportApplied(application: { url: string; position: string
 export async function reportNotApplied(url: string): Promise<void> {
   if (url) await usageQueue.withdraw(url).catch((error: unknown) => console.warn("Filler Cloud:", error));
 }
+
+async function askPlan(ask: (session: CloudSession) => Promise<PlanAnswer>): Promise<PlanAnswer> {
+  const session = await cloudSession();
+  if (!session) return { problem: "signed-out" };
+  const answer = await ask(session);
+  if ("problem" in answer && answer.problem === "signed-out") await forget(session);
+  return answer;
+}
+
+export const currentPlan = (): Promise<PlanAnswer> => askPlan(cloudPlan);
+
+/** To one's own key and Drive, or back. */
+export const switchPlan = (own: boolean): Promise<PlanAnswer> => askPlan((session) => switchCloudPlan(usageQueue, session, own));
 
 /** Opens the page where the person allows this browser. The service worker waits for the answer. */
 export async function signInToCloud(): Promise<void> {
