@@ -10,7 +10,6 @@ const ALARM = "filler-cloud";
 const SOON_MS = 30_000;
 
 export function registerCloud(): void {
-  if (!cloudUrl()) return;
   chrome.runtime.onInstalled.addListener(tick);
   chrome.runtime.onStartup.addListener(tick);
   chrome.alarms.onAlarm.addListener((alarm) => {
@@ -43,6 +42,8 @@ function tick(): void {
 }
 
 async function work(): Promise<void> {
+  // None yet, or taken out: a change of it in Settings comes back here.
+  if (!(await cloudUrl())) return;
   // Set before anything slow: if Chrome stops the worker in the middle, this resumes it.
   await wakeIn(SOON_MS);
   while (await checkCloudLogin()) {

@@ -35,10 +35,9 @@ beforeEach(() => {
     runtime: { onInstalled: { addListener: vi.fn() }, onStartup: { addListener: vi.fn() } },
     tabs: { create: vi.fn(async () => undefined) },
   });
-  vi.stubEnv("VITE_FILLER_CLOUD_URL", cloud.url);
+  stored.cloudServer = cloud.url;
 });
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -50,14 +49,16 @@ const signedIn = (userId: string) => {
 };
 
 describe("the extension and Filler Cloud", () => {
-  it("without an address: stores nothing and starts nothing", async () => {
-    vi.stubEnv("VITE_FILLER_CLOUD_URL", "");
+  it("without an address: stores nothing and asks nothing", async () => {
+    delete stored.cloudServer;
     const { reportApplied } = await import("@/features/cloud/usage");
     const { registerCloud } = await import("@/background/cloud");
     registerCloud();
     await reportApplied(JOB);
+    listeners.forEach((l) => l({ cloudUsage: {} }, "local"));
+    await new Promise((r) => setTimeout(r, 20));
     expect(stored).toEqual({});
-    expect(listeners).toEqual([]);
+    expect(chrome.alarms.create).not.toHaveBeenCalled();
     expect(cloud.calls).toEqual([]);
   });
 
@@ -136,8 +137,36 @@ describe("the extension and Filler Cloud", () => {
 
   it("a session made on another server is not used", async () => {
     signedIn("ann");
-    vi.stubEnv("VITE_FILLER_CLOUD_URL", "https://other.test");
+    stored.cloudServer = "https://other.test";
     const { cloudSession } = await import("@/features/cloud/usage");
     expect(await cloudSession()).toBeNull();
+  });
+
+  it("the server set in Settings: only one that answers as Filler Cloud, and without a restart", async () => {
+    delete stored.cloudServer;
+    const { setCloudServer, cloudUrl, reportApplied, usageQueue } = await import("@/features/cloud/usage");
+    const { registerCloud } = await import("@/background/cloud");
+    registerCloud();
+    cloud.before = (call) => (call === "GET /health" ? Response.json({ hello: "a hotel" }) : undefined);
+    expect(await setCloudServer("http://cloud.example.test")).toBe("invalid");
+    expect(await setCloudServer(cloud.url)).toBe("silent");
+    expect(await cloudUrl()).toBeNull();
+    cloud.before = (call) => (call === "GET /health" ? Response.json({ ok: true }) : undefined);
+    // As people type it.
+    expect(await setCloudServer(` ${cloud.url.replace("https://", "")}/ `)).toBeNull();
+    expect(await cloudUrl()).toBe(cloud.url);
+    signedIn("ann");
+    await reportApplied(JOB);
+    await vi.waitFor(() => expect(cloud.of("ann")).toHaveLength(1));
+    expect(await setCloudServer("")).toBeNull();
+    expect(await cloudUrl()).toBeNull();
+    expect((await usageQueue.status()).waiting).toBe(0);
+  });
+
+  it("the built-in address needs nothing set, and a set one wins over it", async () => {
+    const { cloudAddressFrom } = await import("@/features/cloud/address");
+    expect(cloudAddressFrom(null, "https://built.in/")).toBe("https://built.in");
+    expect(cloudAddressFrom("https://my.own", "https://built.in")).toBe("https://my.own");
+    expect(cloudAddressFrom("", "")).toBeNull();
   });
 });

@@ -47,7 +47,7 @@ export interface UsageStore {
 
 export interface UsageDeps {
   /** The server, or null: then nothing here does anything. */
-  address(): string | null;
+  address(): string | null | Promise<string | null>;
   /** The signed-in account on that server. */
   session(): Promise<CloudSession | null>;
   /** The account signed in now, or else the last one that was. */
@@ -92,12 +92,12 @@ export class UsageQueue {
 
   /** From now on applications are reported (`since`). Changes nothing when that was so already. */
   async begin(): Promise<void> {
-    if (this.deps.address()) await this.deps.store.update(() => undefined);
+    if (await this.deps.address()) await this.deps.store.update(() => undefined);
   }
 
   /** An application went out. Safe to call again for the same one; one from before `begin` is left out. */
   async record(application: { url: string; at: string; label: string; hold?: UsageHold }): Promise<void> {
-    if (!this.deps.address()) return;
+    if (!(await this.deps.address())) return;
     const id = await usageIdForUrl(application.url);
     const owner = application.hold?.owner ?? (await this.deps.account());
     const key = keyOf(owner, id);
@@ -109,7 +109,7 @@ export class UsageQueue {
 
   /** It didn't go out after all. True when the server hadn't been told; there is no taking back what it has counted. */
   async withdraw(url: string): Promise<boolean> {
-    if (!this.deps.address()) return true;
+    if (!(await this.deps.address())) return true;
     const key = keyOf(await this.deps.account(), await usageIdForUrl(url));
     const told = await this.deps.store.update((s) => {
       delete s.entries[key];
@@ -124,7 +124,7 @@ export class UsageQueue {
    * `limit-policy.ts` lets a limit do that. Never throws, and never waits long.
    */
   async hold(url: string): Promise<{ hold?: UsageHold; limit?: true }> {
-    const base = this.deps.address();
+    const base = await this.deps.address();
     if (!base) return {};
     const unchecked = (hold?: UsageHold) => (limitHoldsBack() ? { limit: true as const } : { ...(hold ? { hold } : {}) });
     const session = await this.deps.session();
@@ -152,14 +152,14 @@ export class UsageQueue {
 
   /** The application wasn't sent. One try: a hold nobody settles ends by itself within the hour, uncounted. */
   async release(hold: UsageHold): Promise<void> {
-    const base = this.deps.address();
+    const base = await this.deps.address();
     const session = await this.deps.session();
     if (base && session?.userId === hold.owner) await cloudCall(base, "DELETE", `/v1/usage/holds/${hold.id}`, { session });
   }
 
   /** When there is something to send: the time of the next attempt (past = now). Null: nothing to do. */
   async nextAttempt(): Promise<number | null> {
-    const session = this.deps.address() ? await this.deps.session() : null;
+    const session = (await this.deps.address()) ? await this.deps.session() : null;
     if (!session) return null;
     const state = await this.deps.store.read();
     const due = mine(state, session).map((e) => Math.max(state.nextAt, e.nextAt ?? 0));
@@ -192,7 +192,7 @@ export class UsageQueue {
 
   private async send(): Promise<void> {
     for (;;) {
-      const base = this.deps.address();
+      const base = await this.deps.address();
       // Read anew for every entry: the person may sign out, or somebody else in, while this goes on.
       const session = base ? await this.deps.session() : null;
       if (!base || !session) return;
@@ -231,7 +231,7 @@ export class UsageQueue {
         } else if (e && outcome === "limit") {
           delete e.refused;
           e.nextAt = Date.now() + LIMIT_PAUSE_MS * (0.5 + Math.random() / 2);
-        }        else if (e && typeof outcome === "object") {
+        } else if (e && typeof outcome === "object") {
           const { status, code, message } = outcome.refused;
           const times = (e.refused?.times ?? 0) + 1;
           e.refused = { status, code, message, at: new Date().toISOString(), times };

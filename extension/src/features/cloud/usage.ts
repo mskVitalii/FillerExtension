@@ -1,4 +1,5 @@
-import { cloudAddress, cloudCall, pollDeviceLogin, startDeviceLogin, type CloudSession, type DeviceLogin } from "./client";
+import { BUILT_IN_ADDRESS, checkCloudAddress, cloudAddressFrom, type AddressProblem } from "./address";
+import { cloudCall, pollDeviceLogin, startDeviceLogin, type CloudSession, type DeviceLogin } from "./client";
 import { UsageQueue, emptyUsageState, type UsageState, type UsageStore } from "./usage-queue";
 
 /**
@@ -6,25 +7,38 @@ import { UsageQueue, emptyUsageState, type UsageState, type UsageStore } from ".
  * queue; the service worker alone sends it (`background/cloud.ts`). Extension-only: FillerAgent has `src/cloud/`.
  */
 
-/** Set at build time (`.env.example`). Empty: there is no server, and nothing here shows or does anything. */
-export const cloudUrl = (): string | null => cloudAddress(import.meta.env.VITE_FILLER_CLOUD_URL as string | undefined);
-
+/** The address set in Settings; not there: the built-in one. */
+const SERVER_KEY = "cloudServer";
 const SESSION_KEY = "cloudSession";
 /** `{ url, userId }` of the last account signed in: what is applied to while signed out is still theirs. */
 const ACCOUNT_KEY = "cloudAccount";
 const LOGIN_KEY = "cloudLogin";
 const USAGE_KEY = "cloudUsage";
 /** A change to any of these can mean there is something to do. */
-export const CLOUD_KEYS = [SESSION_KEY, LOGIN_KEY, USAGE_KEY];
+export const CLOUD_KEYS = [SERVER_KEY, SESSION_KEY, LOGIN_KEY, USAGE_KEY];
 
 async function get<T>(key: string): Promise<T | null> {
   return ((await chrome.storage.local.get(key))[key] as T | undefined) ?? null;
 }
 
+/** Null: there is no server, and nothing is stored or sent. */
+export const cloudUrl = async (): Promise<string | null> => cloudAddressFrom(await get<string>(SERVER_KEY));
+
+export const cloudServer = async (): Promise<{ set: string; builtIn: string }> => ({ set: (await get<string>(SERVER_KEY)) ?? "", builtIn: BUILT_IN_ADDRESS });
+
+/** Null: saved. A sign-in belongs to its server, so another one asks for a new one; going back finds the old one again. */
+export async function setCloudServer(typed: string): Promise<AddressProblem | null> {
+  const checked = await checkCloudAddress(typed);
+  if ("problem" in checked) return checked.problem;
+  if (checked.url) await chrome.storage.local.set({ [SERVER_KEY]: checked.url });
+  else await chrome.storage.local.remove(SERVER_KEY);
+  return null;
+}
+
 /** Of this server only: a token must not go to another one. */
 async function ofThisServer<T extends { url: string }>(key: string): Promise<T | null> {
   const value = await get<T>(key);
-  return value && value.url === cloudUrl() ? value : null;
+  return value && value.url === (await cloudUrl()) ? value : null;
 }
 
 export const cloudSession = (): Promise<CloudSession | null> => ofThisServer<CloudSession>(SESSION_KEY);
@@ -73,7 +87,8 @@ export const usageQueue = new UsageQueue({
  * first marked, if it was before (here or by the agent).
  */
 export async function reportApplied(application: { url: string; position: string; company: string }, firstApplied?: string): Promise<void> {
-  if (!cloudUrl() || !application.url) return;
+  if (!application.url) return;
+  // The queue does nothing without a server.
   await usageQueue
     .begin()
     .then(() => usageQueue.record({ url: application.url, at: firstApplied ?? new Date().toISOString(), label: [application.position, application.company].filter(Boolean).join(", ") }))
@@ -83,12 +98,12 @@ export async function reportApplied(application: { url: string; position: string
 
 /** The mark was taken back. */
 export async function reportNotApplied(url: string): Promise<void> {
-  if (cloudUrl() && url) await usageQueue.withdraw(url).catch((error: unknown) => console.warn("Filler Cloud:", error));
+  if (url) await usageQueue.withdraw(url).catch((error: unknown) => console.warn("Filler Cloud:", error));
 }
 
 /** Opens the page where the person allows this browser. The service worker waits for the answer. */
 export async function signInToCloud(): Promise<void> {
-  const base = cloudUrl();
+  const base = await cloudUrl();
   if (!base) return;
   const login = await startDeviceLogin(base, "extension", `Chrome, ${navigator.platform}`);
   await chrome.storage.local.set({ [LOGIN_KEY]: login });

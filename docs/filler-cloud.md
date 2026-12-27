@@ -3,8 +3,9 @@
 "Mark as applied" is the extension's only sign that an application went out, so that is what it reports to the person's Filler
 account. The server's side is FillerCloud `docs/contract.md`, 3.
 
-**Off until there is an address**: `VITE_FILLER_CLOUD_URL` at build time (`extension/.env.example`). Without one nothing is stored, sent or shown.
-The server must list `chrome-extension://<id>` in `CLOUD_APP_ORIGINS`.
+**The address** is built in: `BUILT_IN_ADDRESS` in `features/cloud/address.ts`, the only place, for FillerAgent too. Settings →
+Filler account → Server overrides it, after asking the server there. Without either nothing is stored or sent. The server lets any
+Chrome extension call it with a token, so there is nothing to set there.
 
 - `features/cloud/usage-queue.ts`: the queue and all its rules, shared with FillerAgent (what they are: its `docs/cloud.md`).
 - `features/cloud/usage-id.ts`: the id made from the posting's address, the same in both apps. Changing it, or `posting-key.ts`, counts applications twice.
