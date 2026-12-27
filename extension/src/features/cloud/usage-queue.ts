@@ -1,5 +1,5 @@
 import { cloudCall, type CloudAnswer, type CloudSession } from "./client";
-import { mayApplyUnchecked } from "./offline-policy";
+import { limitHoldsBack } from "./limit-policy";
 import { usageIdForUrl } from "./usage-id";
 
 /**
@@ -120,13 +120,13 @@ export class UsageQueue {
   }
 
   /**
-   * Keeps a place for an application about to be sent. `limit`: the plan is used up, don't send it. Without an answer
-   * `offline-policy.ts` decides. Never throws, and never waits long.
+   * Keeps a place for an application about to be sent. `limit`: don't send it, which only happens if
+   * `limit-policy.ts` lets a limit do that. Never throws, and never waits long.
    */
   async hold(url: string): Promise<{ hold?: UsageHold; limit?: true }> {
     const base = this.deps.address();
     if (!base) return {};
-    const unchecked = (hold?: UsageHold) => (mayApplyUnchecked() ? { ...(hold ? { hold } : {}) } : { limit: true as const });
+    const unchecked = (hold?: UsageHold) => (limitHoldsBack() ? { limit: true as const } : { ...(hold ? { hold } : {}) });
     const session = await this.deps.session();
     if (!session || (await this.deps.store.read()).nextAt > Date.now()) return unchecked();
     const place = (id: string) => cloudCall(base, "POST", "/v1/usage/holds", { session, timeoutMs: HOLD_TIMEOUT_MS, body: { id, meter: "applications", quantity: 1 } });
@@ -144,7 +144,7 @@ export class UsageQueue {
       // It may have arrived all the same.
       return unchecked(hold);
     }
-    if (r.status === 402) return { limit: true };
+    if (r.status === 402) return unchecked();
     if (r.status === 401 || r.status === 421) await this.deps.sessionEnded(session);
     else this.deps.log("warn", `Filler Cloud didn't keep a place for an application: ${r.status} ${r.code} ${r.message}`);
     return unchecked();

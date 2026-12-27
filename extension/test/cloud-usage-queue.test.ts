@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cloudAddress, retryAfterMs, type CloudSession } from "@/features/cloud/client";
-import * as policy from "@/features/cloud/offline-policy";
+import * as policy from "@/features/cloud/limit-policy";
 import { usageIdForUrl } from "@/features/cloud/usage-id";
 import { UsageQueue, emptyUsageState, pauseMs, type UsageState } from "@/features/cloud/usage-queue";
 import { FakeCloud } from "./fake-cloud";
@@ -337,9 +337,17 @@ describe("a used-up plan", () => {
     expect(cloud.of("ann")).toHaveLength(2);
   });
 
-  it("says so before sending", async () => {
+  it("doesn't stop anything: sent all the same, and reported once there is room", async () => {
     cloud.limit = 0;
-    expect(await start().hold(JOB)).toEqual({ limit: true });
+    const q = start();
+    expect(await q.hold(JOB)).toEqual({});
+    await applied(q, JOB);
+    await q.flush();
+    expect((await q.status()).waiting).toBe(1);
+    cloud.limit = 10;
+    later(6 * HOUR);
+    await q.flush();
+    expect(cloud.of("ann")).toHaveLength(1);
   });
 });
 
@@ -402,8 +410,10 @@ describe("the place kept before sending", () => {
     expect([...cloud.holds.values()].map((h) => h.status)).toEqual(["committed"]);
   });
 
-  it("what happens without an answer is decided in one place", async () => {
-    vi.spyOn(policy, "mayApplyUnchecked").mockReturnValue(false);
+  it("whether a limit stops an application is decided in one place", async () => {
+    vi.spyOn(policy, "limitHoldsBack").mockReturnValue(true);
+    cloud.limit = 0;
+    expect(await start().hold(JOB)).toEqual({ limit: true });
     cloud.before = () => new Response("", { status: 503 });
     expect(await start().hold(JOB)).toEqual({ limit: true });
     session = null;
